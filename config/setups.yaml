@@ -99,7 +99,9 @@ setups:
       - npx -y skills@1.10.1 add Leonxlnx/taste-skill -g --agent claude-code -y
     verify: test -f "$HOME/.claude/skills/design-taste-frontend/SKILL.md"   # installs as design-taste-frontend (tasteskill 2.5.1)
     script:
-      - say: "/design-taste-frontend {{TASK}}"   # TODO: confirm against README
+      # README: the repo holds one skill, design-taste-frontend (README recommends the plugin install;
+      # the skills CLI installs the same SKILL.md without the plugin namespace).
+      - say: "/design-taste-frontend {{TASK}}"
     status: verify
 
   - id: frontend-design
@@ -118,11 +120,15 @@ setups:
     kind: skill
     source: https://github.com/nextlevelbuilder/ui-ux-pro-max-skill
     install:
+      # README "CLI (global install)": npm i -g ui-ux-pro-max-cli, then uipro init --ai claude --global.
+      # Needs Python 3 for its search script (in the image).
       - npm i -g ui-ux-pro-max-cli
-      - uipro init --ai claude
-    verify: ls -a . "$HOME/.claude" | grep -qi -e skills -e claude
+      - uipro init --ai claude --global
+    verify: test -d "$HOME/.claude/skills/ui-ux-pro-max"
     script:
-      - say: "{{TASK}}"          # TODO: README invocation
+      # README: Claude Code activates it automatically on UI/UX requests (no slash command for Claude Code);
+      # we name it, as for every setup.
+      - say: "Use the ui-ux-pro-max skill. {{TASK}}"
     status: verify
 
   - id: emil-kowalski
@@ -131,9 +137,11 @@ setups:
     source: https://github.com/emilkowalski/skills
     install:
       - npx -y skills@1.10.1 add emilkowalski/skills -g --agent claude-code -y
-    verify: test -d "$HOME/.claude/skills"
+    verify: test -f "$HOME/.claude/skills/emil-design-eng/SKILL.md"
     script:
-      - say: "{{TASK}}"          # TODO: which skill the README says to use for a new page
+      # README: emil-design-eng is the main skill (design engineering, mostly motion); the others are
+      # narrow (animate, gestures, review-animations...). ask-emil routes, but the main one fits a new page.
+      - say: "/emil-design-eng {{TASK}}"
     status: verify
 
   - id: unslop-heydamir
@@ -145,7 +153,12 @@ setups:
       - claude plugin install unslop@heydamir
     verify: claude plugin list 2>/dev/null | grep -qi unslop
     script:
-      - say: "{{TASK}}"          # TODO: README invocation
+      # README: unslop fixes an existing AI-looking screen ("/unslop this dashboard"); it is not a page
+      # builder. So: build with the plain task, then one unslop pass on the result.
+      - say: "{{TASK}}"
+      - say: "/unslop the page in ./site. Keep every fact, form and link from BRIEF.md."
+        answers:
+          - "Go ahead with what you recommend and finish the page."
     status: verify
 
   - id: unslop-ui
@@ -197,19 +210,37 @@ setups:
     name: ux-skill (Laith0003)
     kind: skill
     source: https://github.com/Laith0003/ux-skill
-    install: []                  # TODO: README install
+    install:
+      # README (canonical): /plugin marketplace add Laith0003/ux-skill, /plugin install ux@ux-skill.
+      # Its engine needs Python 3.10+ (pip install uxskill if /ux-init can't reach it).
+      - claude plugin marketplace add Laith0003/ux-skill
+      - claude plugin install ux@ux-skill
+      - pip install --user --break-system-packages uxskill || pip3 install --user --break-system-packages uxskill
+    verify: claude plugin list 2>/dev/null | grep -qi "ux@ux-skill"
     script:
-      - say: "{{TASK}}"
+      # README flow: /ux-init, /ux-discover (captures a brief), /ux-design (generates code).
+      - say: "/ux-init"
+      - say: "/ux-discover"
+        answers:
+          - "Everything is in BRIEF.md. Use it as the brief; there's nothing more."
+      - say: "/ux-design {{TASK}}"
+        answers:
+          - "Go ahead with what you recommend and finish the page."
     status: verify
 
   - id: ui-skills
     name: ui-skills (ibelick)
     kind: skill
     source: https://github.com/ibelick/ui-skills
+    notes: >-
+      ui-skills is a registry; `npx ui-skills start` only prints its router. ibelick's own skills live in
+      ibelick/skills (README: npx skills add ibelick/skills), with ui-skills-root as the router that
+      "finds the smallest useful set of UI skills for a task".
     install:
-      - npx -y ui-skills start   # TODO: confirm non-interactive
+      - npx -y skills@1.10.1 add ibelick/skills -g --agent claude-code -y
+    verify: test -f "$HOME/.claude/skills/ui-skills-root/SKILL.md"
     script:
-      - say: "{{TASK}}"
+      - say: "/ui-skills-root {{TASK}}"
     status: verify
 
   - id: anti-ui-slop
@@ -227,9 +258,16 @@ setups:
     name: huashu-design
     kind: skill
     source: https://github.com/alchaincyf/huashu-design
-    install: []                  # TODO: README install
+    notes: README is Chinese-first (English README.en.md); invoked in plain language, no slash command.
+    install:
+      # README: npx skills add alchaincyf/huashu-design (skills CLI 1.5.19+ needed to copy its subfolders)
+      - npx -y skills@1.10.1 add alchaincyf/huashu-design -g --agent claude-code -y
+    verify: test -d "$HOME/.claude/skills/huashu-design/references"
     script:
-      - say: "{{TASK}}"
+      # README: asks clarifying questions once for vague requests, then waits.
+      - say: "Use the huashu-design skill. {{TASK}}"
+        answers:
+          - "Everything I have is in BRIEF.md. Go ahead with what you recommend and finish the page."
     status: verify
 
   - id: awesome-design-md
@@ -257,9 +295,18 @@ setups:
     kind: skill
     source_url: https://developer.chrome.com/docs/modern-web-guidance/get-started
     notes: Took the "our own prompt" slot (Dec 9). Surfaced by the daily.dev ui-design feed on Dec 8.
-    install: []                  # TODO: from the get-started page
+    install:
+      # get-started: claude plugin marketplace add GoogleChrome/modern-web-guidance; plugin install.
+      # The skill tells the agent to call `npx modern-web-guidance@latest search|retrieve`.
+      - claude plugin marketplace add GoogleChrome/modern-web-guidance
+      - claude plugin install modern-web-guidance@googlechrome
+    verify: claude plugin list 2>/dev/null | grep -qi modern-web-guidance
+    files:
+      # get-started: set the Baseline target in CLAUDE.md (default when unset: Widely available).
+      CLAUDE.md: |
+        Baseline target: Widely available.
     script:
-      - say: "{{TASK}}"
+      - say: "Use the modern-web-guidance skill. {{TASK}}"
     status: verify
 
   # ---------- candidates (not in the 20 yet) ----------
