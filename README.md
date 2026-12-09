@@ -75,6 +75,12 @@ If one setup is broken on 2 pages for one agent, that setup is **held** for that
 
 Production continues the smoke batch, so the 40 smoke pages count as landing run 1. Every page records a `fingerprint` in driver.json: a hash of the brief (text and data files), the setup's agent variant (install, verify, files, script, follow-up, task text) and the runner image. When a batch resumes, the fingerprint of each kept page is checked against the current one. A mismatch is listed in the log and STATUS.md, and the page is not rebuilt unless someone asks. Pages built before fingerprints existed get one recorded when they are first kept, and say so.
 
+### Page order
+
+Pages run run by run: every setup × brief page of run 1, then run 2, through run 5. Within a run the order is a seeded shuffle, separately per agent; the seed is in `lock.json` (`queue_order`), so a resume builds the same order. That keeps any setup from being tied to a time of day: drift (service load, a model or skill update) spreads over all setups, and a batch stopped early still has data for every setup. `queue_order: listed` (or `--queue-order listed`) keeps the old setup, brief, run order. prod-1 switched from listed to run-shuffled at 75 of 1,000 pages; the time is in `lock.json` `queue_order_changes`.
+
+To pick up a code change without redoing a page, send the run SIGUSR2 (`pkill -USR2 -f "batch <name>"`): it finishes the pages in flight, starts no new ones and exits; then run the resume command.
+
 ### Usage limits, crashes and resuming
 
 Each agent pauses on its own, for one of three reasons. The other agent keeps building.

@@ -58,6 +58,13 @@ concurrency_per_agent:
   claude-code: 1
   codex: 1
 
+# Page order. run-shuffled: all setup x brief pages of run 1, then run 2 ... run 5, shuffled
+# within each run with a seed kept in lock.json, separately per agent (no setup is tied to a
+# time of day; a batch stopped early still covers every setup). listed: setup, brief, run.
+# Changed from listed to run-shuffled on Dec 9 at 75/1,000 pages of prod-1 (lock.json
+# queue_order_changes). --queue-order listed|run-shuffled overrides.
+queue_order: run-shuffled
+
 isolation: docker               # docker | local (local = fresh HOME per run, weaker; dev only)
 docker:
   image: thousand-page-runner:1

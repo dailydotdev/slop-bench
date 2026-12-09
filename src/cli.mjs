@@ -21,6 +21,7 @@ import { createHash } from 'node:crypto';
 import { loadBench, loadSetups, loadBriefs, loadRunBrief, select, taskText, agentVariant, parseRunId, p } from './lib/config.mjs';
 import { runInSandbox, authEnv, killRunning, cleanupOrphans } from './lib/sandbox.mjs';
 import { checkPage, monitorLine } from './monitor.mjs';
+import { orderQueue } from './lib/order.mjs';
 
 const argv = process.argv.slice(2);
 const cmd = argv[0];
@@ -97,6 +98,13 @@ function lock(batch, setups, agents) {
       old.timeouts = bench.timeouts;
       writeAtomic(f, JSON.stringify(old, null, 2));
     }
+    // Queue order (run-major, seeded shuffle per agent). The seed is kept, so a resume builds the same order.
+    const order = queueOrderWanted();
+    if (order && (old.queue_order?.mode !== order)) {
+      old.queue_order_changes = [...(old.queue_order_changes || []), { at: new Date().toISOString(), from: old.queue_order?.mode || 'setup-major (setup, brief, run as listed)', to: order }];
+      old.queue_order = { mode: order, seed: old.queue_order?.seed ?? randomSeed(), set_at: new Date().toISOString() };
+      writeAtomic(f, JSON.stringify(old, null, 2));
+    }
     if (add.length) { old.agents = { ...(old.agents || { 'claude-code': { model: old.model, effort: old.effort, version: old.claude_code_version } }) }; for (const a of add) old.agents[a] = agentLock(a); writeAtomic(f, JSON.stringify(old, null, 2)); }
     return old;
   }
@@ -119,6 +127,7 @@ function lock(batch, setups, agents) {
     runner_image: image, design_slop_cop: slopcop,
     source_heads: heads, task: taskText(),
     timeouts: bench.timeouts,
+    ...(queueOrderWanted() ? { queue_order: { mode: queueOrderWanted(), seed: randomSeed(), set_at: new Date().toISOString() } } : {}),
   };
   mkdirSync(batchDir(batch), { recursive: true });
   writeAtomic(f, JSON.stringify(data, null, 2));
@@ -151,6 +160,14 @@ function jobFor(cell, mode, extra = {}) {
 // Recorded on every page; a page kept from an earlier run (e.g. the smoke pages carried into
 // production) is checked against the current values, so a mismatch is visible.
 const sha16 = x => createHash('sha256').update(x).digest('hex').slice(0, 16);
+
+// ---------- queue order ----------
+// 'run-shuffled': every setup x brief page of run 1 first, then run 2, ... run 5; within a run
+// the pages are shuffled with a seed from lock.json, separately per agent. So no setup is tied
+// to a time of day, drift (service load, model or skill updates) spreads over all setups, and
+// a batch stopped early still has data for every setup. 'listed' keeps setup, brief, run order.
+const queueOrderWanted = () => (opt('queue-order') || bench.queue_order || 'run-shuffled') === 'listed' ? null : 'run-shuffled';
+const randomSeed = () => parseInt(createHash('sha256').update(String(Math.random()) + Date.now()).digest('hex').slice(0, 8), 16);
 let imageIdCache;
 const imageId = () => imageIdCache !== undefined ? imageIdCache : (imageIdCache = (() => { try { return execFileSync('docker', ['image', 'inspect', bench.docker?.image || 'thousand-page-runner:1', '--format', '{{.Id}}']).toString().trim().replace('sha256:', '').slice(0, 16); } catch { return null; } })());
 function fingerprint(cell) {
@@ -344,7 +361,9 @@ async function run() {
     }
     st.queue.push(c);
   }
+  if (locked.queue_order?.mode === 'run-shuffled') for (const a of agents) A[a].queue = orderQueue(A[a].queue, a, locked.queue_order.seed);
   for (const a of agents) console.log(`${a}: ${A[a].done} done, ${A[a].queue.length} to build${A[a].held ? `, ${A[a].held} held` : ''}`);
+  console.log(`queue order: ${locked.queue_order ? `${locked.queue_order.mode} (seed ${locked.queue_order.seed})` : 'listed'}; next up: ${agents.map(a => A[a].queue.slice(0, 3).map(c => c.run_id).join(', ')).join(' | ')}`);
   if (mismatched.length) console.log(`kept pages built from a different brief, setup or image (not rebuilt; rebuild only on request):\n  ${mismatched.join('\n  ')}`);
   for (const [k, v] of Object.entries(held)) console.log(`held: ${k} (${v.reason}). --unhold ${k} to build it.`);
 
@@ -387,6 +406,10 @@ async function run() {
   process.on('SIGINT', onSignal);
   process.on('SIGTERM', onSignal);
   process.on('SIGHUP', onSignal);
+  // SIGUSR2: drain. Finish the pages in flight, start no new ones, then exit cleanly
+  // (to pick up a code change without redoing a page).
+  let draining = false;
+  process.on('SIGUSR2', () => { if (draining) return; draining = true; console.log(`\nSIGUSR2: draining. ${inflight.size} page(s) in flight will finish; no new pages start.`); wake(); });
 
   const pause = (st, c, d, info, probe) => {
     const now = Date.now();
@@ -515,7 +538,7 @@ One line per finished page: OK, or what looks wrong (**BROKEN** = not built or s
       const pz = A[a].paused;
       if (pz?.kind === 'auth' && !noWait && a === 'codex' && process.env.CODEX_AUTH_FILE && codexAuthStamp() > pz.authStamp) resume(A[a], a, 'a newer Codex login appeared');
     }
-    let started = true;
+    let started = !draining;
     while (tasks.size < conc && started) {
       started = false;
       for (let i = 0; i < agents.length; i++) {
@@ -535,7 +558,7 @@ One line per finished page: OK, or what looks wrong (**BROKEN** = not built or s
     }
     const left = agents.filter(a => A[a].queue.length);
     const canWait = a => !noWait && (A[a].paused.kind !== 'auth' || (a === 'codex' && !!process.env.CODEX_AUTH_FILE));
-    if (!tasks.size && (!left.length || left.every(a => A[a].paused && !canWait(a)))) break;
+    if (!tasks.size && (draining || !left.length || left.every(a => A[a].paused && !canWait(a)))) break;
     const nextProbe = Math.min(...left.map(a => A[a].paused?.nextMs).filter(Boolean), Infinity);
     const authWatch = left.some(a => A[a].paused?.kind === 'auth') ? 15_000 : 60_000;
     await Promise.race([new Promise(r => { wake = r; }), sleep(Math.max(1000, Math.min(authWatch, nextProbe - Date.now())))]);
@@ -547,7 +570,8 @@ One line per finished page: OK, or what looks wrong (**BROKEN** = not built or s
 
   const left = agents.reduce((n, a) => n + A[a].total - A[a].done - A[a].held, 0);
   const pausedAgents = agents.filter(a => A[a].paused);
-  if (stopping) { writeStatus('interrupted', 'Stopped by a signal or the total cap. Run the resume command to continue.'); process.exitCode = 130; }
+  if (draining && !stopping) { writeStatus('drained', 'Stopped after the pages in flight finished (SIGUSR2). Run the resume command to continue.'); }
+  else if (stopping) { writeStatus('interrupted', 'Stopped by a signal or the total cap. Run the resume command to continue.'); process.exitCode = 130; }
   else if (pausedAgents.length) {
     writeStatus('stopped', `${pausedAgents.map(a => `${a}: ${A[a].paused.title}`).join('; ')}. ${pausedAgents.some(a => A[a].paused.kind === 'auth') ? 'Log in again, then' : 'After the reset or the outage,'} run the resume command.`);
     notify('Slop bench: stopped', `${batch} stopped (${pausedAgents.map(a => A[a].paused.title).join(', ')}), ${left} pages left.`);
@@ -556,7 +580,7 @@ One line per finished page: OK, or what looks wrong (**BROKEN** = not built or s
     writeStatus(left ? 'finished with pages left' : 'done');
     notify('Slop bench: done', `${batch} finished: ${agents.reduce((n, a) => n + A[a].done, 0)} pages.`);
   }
-  console.log(`${stopping ? 'stopped' : 'done'}. ${left} pages left. Claude Code cost $${spent.toFixed(2)}. Status: results/${batch}/STATUS.md`);
+  console.log(`${stopping ? 'stopped' : draining ? 'drained' : 'done'}. ${left} pages left. Claude Code cost $${spent.toFixed(2)}. Status: results/${batch}/STATUS.md`);
   release();
   if (stopping) process.exit(130);
 }
