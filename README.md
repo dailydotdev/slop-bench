@@ -84,6 +84,7 @@ None of these counts as a failed page: each one is redone from scratch. A Codex 
 - No setup of our own is entered.
 - Vendor linters (Impeccable detect, Hallmark sloplint) are not used for the ranking.
 - Unslop UI has no Codex installer; its CLAUDE.md playbook is moved to AGENTS.md, the file Codex reads (Ido, Dec 9). Every other Codex variant uses the setup's own Codex instructions or the same agent-neutral install.
+- Both agents run as shipped, with their built-in tools (Ido, Dec 9). Claude Code keeps its bundled design skill. Codex keeps its built-in image generator (its ImageGen skill and `image_gen` tool); Claude Code has none. Each page records the images the generator made (`score.generated_images`: count, via, and the raster files in ./site that the brief didn't supply), and the report shows the share of pages that used it in a "Generated images" column.
 - The image has `pip3` (Ubuntu `python3-pip`) for skills with a Python part, such as ux-skill's engine; same image for every setup.
 - The browser in the container (`/usr/local/bin/chromium`, also `CHROME_PATH` and `PUPPETEER_EXECUTABLE_PATH`) runs with `--no-sandbox` for every setup, because Chrome's sandbox can't start inside the container.
 - Claude Code itself ships with bundled skills, including one called `design`. The "no skill" control is Claude Code as installed, and every setup runs on top of the same defaults.

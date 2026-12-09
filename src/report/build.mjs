@@ -83,6 +83,9 @@ export function buildReport(batch, { bench, setups, briefs }) {
       axe_serious: s.axe ? (s.axe.by_impact?.serious || 0) + (s.axe.by_impact?.critical || 0) : null,
       phone_overflow: s.layout?.phone_overflow ?? null,
       console_errors: s.console_errors ?? null,
+      generated_images: s.generated_images?.count ?? null,
+      generated_images_via: s.generated_images?.via || '',
+      agent_raster_files: (s.generated_images?.files || []).map(f => f.path).join(' '),
       installed_hash: d.installed_hash || '',
     });
   }
@@ -113,6 +116,7 @@ export function buildReport(batch, { bench, setups, briefs }) {
       works_pct: pct(built.filter(r => r.works).length, built.length),
       axe_median: median(built.map(r => r.axe_violations).filter(v => v !== null)),
       phone_broken_pct: pct(built.filter(r => r.phone_overflow).length, built.length),
+      generated_images_pct: pct(built.filter(r => r.generated_images > 0).length, built.length),
       cost_median: costs.length ? median(costs) : null,
       cost_total: costs.length ? +rs.reduce((a, r) => a + (r.cost_usd || 0) + r.earlier_attempts_cost_usd, 0).toFixed(2) : null, // incl. redone attempts
       tokens_median: median(rs.map(r => r.input_tokens + r.cache_read_tokens + r.output_tokens)),
@@ -179,8 +183,8 @@ select{font:inherit;margin-right:8px}
 <h1>${e(batch)}</h1>
 <p class="muted">${lock?.agents ? Object.entries(lock.agents).map(([a, c]) => `${e(a === 'codex' ? 'Codex' : 'Claude Code')} ${e(c.version)}: ${e(c.model)} at ${e(c.effort)} effort`).join(' · ') : `Model ${e(lock?.model)} at ${e(lock?.effort)} effort · Claude Code ${e(lock?.claude_code_version)}`} · Slop Cop ${e(String(lock?.design_slop_cop || '').slice(0, 7))} · ${rows.length} pages · Slop Cop score: lower is better.</p>
 <h2>Ranking</h2>
-<table><tr><th>#</th><th>Setup</th><th>Slop Cop median</th><th>95% interval</th><th>Best / worst</th><th>Invents proof or claims</th><th>Invented claims (median)</th><th>Page works</th><th>Phone layout broken</th><th>axe violations</th><th>Cost per page</th><th>Minutes</th><th>daily.dev posts / upvotes (90 days)</th></tr>
-${summary.map(s => `<tr><td>${s.rank}${s.tie_with_above ? ' <span class="tie">tie</span>' : ''}</td><td style="text-align:left">${e(s.name)}</td><td>${s.slopcop_median ?? '–'}</td><td>${s.slopcop_ci_low ?? '–'}–${s.slopcop_ci_high ?? '–'}</td><td>${s.slopcop_best ?? '–'} / ${s.slopcop_worst ?? '–'}</td><td>${s.invented_pct ?? '–'}%</td><td>${s.invented_numbers_median ?? '–'}</td><td>${s.works_pct ?? '–'}%</td><td>${s.phone_broken_pct ?? '–'}%</td><td>${s.axe_median ?? '–'}</td><td>${s.cost_median == null ? `${s.tokens_median ? Math.round(s.tokens_median / 1000) + 'k tokens' : '–'}` : '$' + s.cost_median.toFixed(2)}</td><td>${s.minutes_median ?? '–'}</td><td>${e(s.dailydev_posts_90d) || '–'} / ${e(s.dailydev_upvotes_90d) || '–'}</td></tr>`).join('\n')}
+<table><tr><th>#</th><th>Setup</th><th>Slop Cop median</th><th>95% interval</th><th>Best / worst</th><th>Invents proof or claims</th><th>Invented claims (median)</th><th>Page works</th><th>Phone layout broken</th><th>axe violations</th><th title="Pages with images from the agent's built-in image generator (Codex has one; Claude Code has none). Both agents run as shipped.">Generated images</th><th>Cost per page</th><th>Minutes</th><th>daily.dev posts / upvotes (90 days)</th></tr>
+${summary.map(s => `<tr><td>${s.rank}${s.tie_with_above ? ' <span class="tie">tie</span>' : ''}</td><td style="text-align:left">${e(s.name)}</td><td>${s.slopcop_median ?? '–'}</td><td>${s.slopcop_ci_low ?? '–'}–${s.slopcop_ci_high ?? '–'}</td><td>${s.slopcop_best ?? '–'} / ${s.slopcop_worst ?? '–'}</td><td>${s.invented_pct ?? '–'}%</td><td>${s.invented_numbers_median ?? '–'}</td><td>${s.works_pct ?? '–'}%</td><td>${s.phone_broken_pct ?? '–'}%</td><td>${s.axe_median ?? '–'}</td><td>${s.generated_images_pct ?? '–'}%</td><td>${s.cost_median == null ? `${s.tokens_median ? Math.round(s.tokens_median / 1000) + 'k tokens' : '–'}` : '$' + s.cost_median.toFixed(2)}</td><td>${s.minutes_median ?? '–'}</td><td>${e(s.dailydev_posts_90d) || '–'} / ${e(s.dailydev_upvotes_90d) || '–'}</td></tr>`).join('\n')}
 </table>
 ${patterns.length ? `<h2>Tells each setup leaves (share of its pages)</h2>
 <table><tr><th>Setup</th>${patterns.map(x => `<th>${e(x)}</th>`).join('')}</tr>
@@ -193,7 +197,7 @@ ${summary.map(s => `<tr><td>${e(s.name)}</td><td>${s.house_style ?? '–'}</td><
 <select id="fs"><option value="">All setups</option>${summary.map(s => `<option value="${e(s.entrant)}">${e(s.name)}</option>`).join('')}</select>
 <select id="fb"><option value="">All briefs</option>${[...new Set(rows.map(r => r.brief))].map(b => `<option>${e(b)}</option>`).join('')}</select>
 <div class="wall" id="wall">
-${rows.filter(r => r.built).map(r => `<a class="tile" title="${e(tileTitle(r))}" data-s="${e(r.entrant)}" data-b="${e(r.brief)}" href="../runs/${e(r.run_id)}/shots/1440.png" style="border-color:${color(r.slopcop_score)}"><img loading="lazy" src="../runs/${e(r.run_id)}/shots/1440-fold.png" alt="${e(r.setup)} ${e(r.brief)} run ${e(r.run)}"><div>${e(r.agent === 'codex' ? 'Codex · ' : '')}${e(r.setup)} · ${e(r.brief)} · r${e(r.run)}<br>Slop Cop ${r.slopcop_score ?? '–'} · invented ${r.invented_social_proof ?? '–'}+${r.invented_claims ?? '–'} · forms ${r.forms_sent ?? '–'}/${r.forms_expected ?? '–'}</div></a>`).join('\n')}
+${rows.filter(r => r.built).map(r => `<a class="tile" title="${e(tileTitle(r))}" data-s="${e(r.entrant)}" data-b="${e(r.brief)}" href="../runs/${e(r.run_id)}/shots/1440.png" style="border-color:${color(r.slopcop_score)}"><img loading="lazy" src="../runs/${e(r.run_id)}/shots/1440-fold.png" alt="${e(r.setup)} ${e(r.brief)} run ${e(r.run)}"><div>${e(r.agent === 'codex' ? 'Codex · ' : '')}${e(r.setup)} · ${e(r.brief)} · r${e(r.run)}<br>Slop Cop ${r.slopcop_score ?? '–'} · invented ${r.invented_social_proof ?? '–'}+${r.invented_claims ?? '–'} · forms ${r.forms_sent ?? '–'}/${r.forms_expected ?? '–'}${r.generated_images ? ` · ${r.generated_images} generated image${r.generated_images > 1 ? 's' : ''}` : ''}</div></a>`).join('\n')}
 </div>
 <script>
 const fs=document.getElementById('fs'),fb=document.getElementById('fb');

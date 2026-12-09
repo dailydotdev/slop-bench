@@ -8,6 +8,7 @@ import { AxeBuilder } from '@axe-core/playwright';
 import { serveSite } from '../lib/serve.mjs';
 import { inventedCheck } from './invented.mjs';
 import { formsCheck } from './forms.mjs';
+import { generatedImages } from './images.mjs';
 import { styleFingerprint, dhash, embedImage } from './style.mjs';
 import { p } from '../lib/config.mjs';
 
@@ -40,6 +41,7 @@ export async function scoreRun({ runDir, brief, browser, bench }) {
   const shotsDir = join(runDir, 'shots');
   mkdirSync(shotsDir, { recursive: true });
   const score = { built: true, url_note: 'served locally from work/site', brief_source: brief.source || 'current', shots: {}, layout: {}, console_errors: 0 };
+  score.generated_images = generatedImages(runDir, brief);
 
   try {
     // 1. screenshots at each width + layout sanity (horizontal overflow = broken phone layout)
