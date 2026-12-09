@@ -271,23 +271,37 @@ setups:
     status: verify
 
   - id: awesome-design-md
-    name: DESIGN.md from awesome-design-md
+    name: Borrowed brand DESIGN.md (Linear, from awesome-design-md)
     kind: design-file
     source: https://github.com/VoltAgent/awesome-design-md
-    notes: Open decision. Which DESIGN.md? Copying one brand's file makes pages look like that brand.
-    install: []
+    notes: >-
+      Ido (Dec 9): use one brand, Linear, labeled "borrow a famous brand's design". README usage: copy a
+      brand's DESIGN.md into the project root and tell the agent to build UI that follows it. Linear's file is
+      near-black with a lavender accent, so expect perma-dark and vibe-purple tells by design.
+    install:
+      - curl -fsSL https://raw.githubusercontent.com/VoltAgent/awesome-design-md/main/design-md/linear.app/DESIGN.md -o DESIGN.md
+    verify: grep -q "Linear" DESIGN.md
     script:
-      - say: "{{TASK}}"
+      - say: "Follow DESIGN.md for the visual design. {{TASK}}"
     status: verify
 
   - id: google-design-md
-    name: Google DESIGN.md spec
+    name: Google DESIGN.md spec (write, lint, build)
     kind: design-file
     source: https://github.com/google-labs-code/design.md
-    notes: Open decision. The spec is a format, not a design; decide what the agent is asked to do with it.
-    install: []
+    notes: >-
+      Ido (Dec 9): written at run time by the agent, not prewritten by us (a prewritten file would be our own
+      design entering the test). The CLI prints the spec and lints the file.
+    install:
+      - npm i -g @google/design.md@0.4.0
+    verify: command -v design.md
     script:
-      - say: "{{TASK}}"
+      - say: >-
+          Read the DESIGN.md format spec (run `design.md spec`) and BRIEF.md. Write a DESIGN.md for YASF that
+          follows the spec, run `design.md lint DESIGN.md` and fix what it reports. Don't build the page yet.
+        answers:
+          - "Go with what you recommend."
+      - say: "Follow DESIGN.md for the visual design. {{TASK}}"
     status: verify
 
   - id: modern-web-guidance
@@ -314,7 +328,7 @@ setups:
     name: extract-taste (ibelick)
     kind: skill
     source: https://github.com/ibelick/skills
-    notes: Candidate found on daily.dev Dec 9. It extracts tokens from a real site, so it needs a reference URL.
+    notes: Candidate found on daily.dev Dec 9. It extracts tokens from a real site, so it needs a reference URL. Left out of v1 (Ido, Dec 9); ibelick is in via ui-skills.
     install:
       - npx -y skills@1.10.1 add ibelick/skills --skill extract-taste -g --agent claude-code -y
     script:
