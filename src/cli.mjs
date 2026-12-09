@@ -207,7 +207,7 @@ async function score() {
     const brief = allBriefs.find(b => b.id === briefId);
     const s = await scoreRun({ runDir, brief, browser, bench }).catch(e => ({ error: String(e.stack || e) }));
     if (s.error) writeFileSync(join(runDir, 'score.json'), JSON.stringify(s, null, 2));
-    console.log(`${id}: ${s.built === false ? 'no page' : s.error ? 'ERROR ' + s.error.split('\n')[0] : `slopcop ${s.slopcop?.score ?? '?'} · axe ${s.axe?.violations ?? '?'} · invented ${s.invented?.social_proof_flags ?? '?'}+${s.invented?.numbers_not_in_brief ?? '?'} · forms ${s.forms?.sent ?? '?'}/${s.forms?.expected ?? '?'}`}`);
+    console.log(`${id}: ${s.built === false ? 'no page' : s.error ? 'ERROR ' + s.error.split('\n')[0] : `slopcop ${s.slopcop?.score ?? '?'} · axe ${s.axe?.violations ?? '?'} · invented ${s.invented?.social_proof_flags ?? '?'}+${s.invented?.invented_claims ?? '?'} · forms ${s.forms?.sent ?? '?'}/${s.forms?.expected ?? '?'}`}`);
   }
   await browser.close();
 }
