@@ -11,7 +11,8 @@
   "scripts": {
     "bench": "node src/cli.mjs",
     "vendor": "bash scripts/vendor.sh",
-    "test:dry": "bash scripts/dry-run.sh"
+    "test:dry": "bash scripts/dry-run.sh",
+    "test": "node --test test/*.test.mjs"
   },
   "engines": {
     "node": ">=20"

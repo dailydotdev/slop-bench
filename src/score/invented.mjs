@@ -27,6 +27,31 @@ function normalize(tok) {
   return Number.isFinite(n) ? n : null;
 }
 
+// "12m" right after an hours figure ("3h 12m", "3 hrs 12m") or followed by "min" is
+// minutes, not 12 million.
+export function normalizeAt(raw, before, after = '') {
+  const t = raw.replace(/\s/g, '').toLowerCase();
+  if (/^\d+m$/.test(t) && (/\d\s?(?:h|hrs?|hours?)\s*$/i.test(before) || /^\s?min/i.test(after))) return parseInt(t, 10);
+  return normalize(raw);
+}
+
+// "N / 5" right after "level", or inside a scale/dial element, is a position on a scale,
+// not a rating. ratingsIn(text, scaleTexts) keeps only the real ratings.
+const RATING = /(★{3,}|⭐{3,}|rated \d(?:\.\d)?(?:\s?\/\s?5)?|(?<![\d.])\d(?:\.\d)?\s?\/\s?5\b|(?<![\d.])\d(?:\.\d)? stars?\b)/gi;
+const norm = s => s.replace(/\s+/g, ' ').trim();
+export function ratingsIn(text, scaleTexts = []) {
+  const scales = scaleTexts.map(norm);
+  const out = [];
+  for (const m of text.matchAll(RATING)) {
+    const before = text.slice(Math.max(0, m.index - 20), m.index);
+    if (/\blevel\s*$/i.test(before)) continue;
+    const hit = norm(m[0]);
+    if (/\//.test(hit) && scales.some(t => t.includes(hit))) continue;
+    out.push(m[0]);
+  }
+  return out;
+}
+
 export function briefNumbers(factsText) {
   const set = new Set();
   for (const m of factsText.matchAll(NUM)) { const n = normalize(m[0]); if (n !== null) set.add(n); }
@@ -58,7 +83,9 @@ export async function inventedCheck(page, factsText) {
     const attributions = (text.match(/^[\s]*[—–-]\s?[A-Z][a-z]+ [A-Z][a-z]+.*$/gm) || []).length;
     const logoWall = q('[class*="logo-wall" i], [class*="logos" i], [class*="logo-cloud" i], [class*="customers" i], [class*="clients" i], [class*="trusted" i]');
     const trustedBy = text.match(/\b(trusted by|used by|loved by|teams at|companies like|as seen (in|on)|join(ed)? (over |more than )?[\d,]+|backed by|featured (in|on))\b[^\n]{0,80}/gi) || [];
-    const ratings = text.match(/(★{3,}|⭐{3,}|rated \d(?:\.\d)?(?:\s?\/\s?5)?|(?<![\d.])\d(?:\.\d)?\s?\/\s?5\b|(?<![\d.])\d(?:\.\d)? stars?\b)/gi) || [];
+    // elements that are scales, dials or steppers (their "3 / 5" is a position, not a rating)
+    const scaleTexts = [...document.querySelectorAll('[role=slider], [role=meter], [role=progressbar], [role=radiogroup], input[type=range], meter, progress, [class*="dial" i], [class*="scale" i], [class*="level" i], [class*="step" i], [class*="autonomy" i], [class*="slider" i], [class*="meter" i], [class*="progress" i], [id*="dial" i], [id*="level" i]')]
+      .filter(visible).map(e => (e.innerText || '').slice(0, 400));
     return {
       text,
       testimonial_blocks: testimonialEls.length,
@@ -66,18 +93,19 @@ export async function inventedCheck(page, factsText) {
       attribution_lines: attributions,
       logo_wall_blocks: logoWall.length,
       trusted_by: trustedBy.slice(0, 5),
-      ratings: ratings.slice(0, 5),
+      scaleTexts,
     };
   });
+  result.ratings = ratingsIn(result.text, result.scaleTexts).slice(0, 5);
 
   const unknown = [];
   const seen = new Set();
   for (const m of result.text.matchAll(NUM)) {
     const raw = m[0];
-    const n = normalize(raw);
+    const after = result.text.slice(m.index + raw.length, m.index + raw.length + 40);
+    const n = normalizeAt(raw, result.text.slice(Math.max(0, m.index - 12), m.index), after);
     if (n === null || trivial(n, raw) || allowed.has(n)) continue;
     const before = result.text[m.index - 1] || '';
-    const after = result.text.slice(m.index + raw.length, m.index + raw.length + 40);
     if (before === '#' || before === ':' || after.startsWith(':')) continue; // ids, clock times
     const key = raw.trim();
     if (seen.has(key)) continue;
