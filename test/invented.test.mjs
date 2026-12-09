@@ -53,3 +53,7 @@ test('real invented claims still count', () => {
   assert.deepEqual(claims('Cut review time by 45%.'), ['45%']);
   assert.deepEqual(claims('$1,000 suggested. Our customers save $350 a day.'), ['$350']);
 });
+
+test('e2e-2 Hallmark landing: invented sample-panel figures are still caught', () => {
+  assert.deepEqual(claims('82 satisfied, probably Comprehension debt 41% of example-repo The share no human has read. The burn rate $180 $0 $1,000 suggested Per engineer per day.'), ['41%', '$180']);
+});
