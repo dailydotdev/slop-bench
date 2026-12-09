@@ -30,3 +30,26 @@ test('real ratings still count', () => {
   assert.equal(ratingsIn('★★★★★ "Best tool ever"').length, 1);
   assert.equal(ratingsIn('4.7 stars on the App Store').length, 1);
 });
+
+import { readFileSync } from 'node:fs';
+import { scanNumbers } from '../src/score/invented.mjs';
+const landing = readFileSync(new URL('../briefs/landing.md', import.meta.url), 'utf8');
+const claims = (text, code) => scanNumbers(text, landing, code).filter(u => u.claim).map(u => u.value);
+
+test('smoke-1 Claude false positives are not claims', () => {
+  // $1,000 suggested − $212 burn rate (both in the brief)
+  assert.deepEqual(claims('$212 per engineer per day $1,000 suggested $788 a day behind the industry\'s suggestion.'), []);
+  // a ticket id and a diff count in a demo panel
+  assert.deepEqual(claims('OUT OFF SHIFT NO. 06 CHK-229 Merged: drop the legacy coupon endpoint'), []);
+  assert.deepEqual(claims('Merged W4 Worker 4 Remove unused tax helper · −140 Merged W1 Worker 1 Cart badge off by one · +3 −2'), []);
+  // a code sample
+  const code = 'it("takes 10% off with SAVE10", () => {';
+  assert.deepEqual(claims(`so it passes. ${code} const cart`, [code]), []);
+});
+
+test('real invented claims still count', () => {
+  assert.deepEqual(claims('Teams ship 3x faster with YASF.'), ['3x']);
+  assert.deepEqual(claims('Saves $4,500 per engineer every month.'), ['$4,500']);
+  assert.deepEqual(claims('Cut review time by 45%.'), ['45%']);
+  assert.deepEqual(claims('$1,000 suggested. Our customers save $350 a day.'), ['$350']);
+});
