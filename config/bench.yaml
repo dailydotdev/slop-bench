@@ -47,3 +47,17 @@ capture:
 pilot:
   setups: [no-skill, one-line-prompt, hallmark, impeccable]
   briefs: [landing, pricing, dashboard]
+
+# Sameness (report): how alike two pages are, 0-100. Weighted mix of distances between
+# the style fingerprints `score` saves. A part missing on either page is left out and the
+# rest re-weighted. See src/report/sameness.mjs.
+sameness_weights:
+  fonts: 0.15        # h1 font and body font differ (0.5 each)
+  background: 0.10   # Lab ΔE of page backgrounds, /50
+  accent: 0.10       # Lab ΔE of main CTA colors, /50
+  dark: 0.05         # one dark page, one light page
+  shape: 0.10        # button radius (/16 px) and content width (/400 px), half each
+  sections: 0.15     # edit distance of the section sequences
+  dhash: 0.10        # Hamming distance of first-screen dHashes, /32
+  embedding: 0.15    # DINOv2 cosine distance of first-screen shots, /0.4
+  copy: 0.10         # 1 - Jaccard of h1 + h2 words

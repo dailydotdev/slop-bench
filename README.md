@@ -21,6 +21,7 @@ The page is served from its folder on the host. A sink records every request the
 | Page works | Each form the brief asks for is filled and submitted, and must reach the endpoint the brief names. Also catches "thanks!" shown with no request sent. Required links are checked too |
 | axe-core | WCAG 2.2 AA violations |
 | Layout | Horizontal overflow at phone width; console errors |
+| Style fingerprint | For the sameness score: h1 and body fonts, page background, text and accent colors (any CSS color, via canvas), button and card radius, content width, the section sequence (hero, features, steps, pricing, faq, table, form, cta, footer), h1/h2 text, a 64-bit dHash of the first screen, and a local DINOv2-small image embedding of it (`@huggingface/transformers`, CPU; skipped if unavailable) |
 
 ## Outputs
 
@@ -28,6 +29,7 @@ The page is served from its folder on the host. A sink records every request the
   - `pages.csv`, one row per page;
   - `setups.csv`, the ranking: median Slop Cop score with a bootstrap 95% interval (overlapping intervals are marked as ties), invented-content rate, page-works rate, cost and minutes, and the daily.dev hype columns from `config/hype.csv`;
   - `tells.csv`, which patterns each setup leaves behind;
+  - `sameness.csv`, every page pair with its sameness (0 = nothing in common, 100 = the same page) and each part's distance. Sameness is a weighted mix of font, color, dark/light, shape, section-order, dHash, embedding and headline-word distances; the weights are `sameness_weights` in `config/bench.yaml`, and a part missing on either page is left out. The report shows per setup its **house style** (own runs, same brief), **across briefs**, **vs no skill** (same brief) and its most common look, and per brief the **convergence** across setups;
   - `index.html`, the ranking plus the screenshot wall.
 - `bench vote` writes `results/<batch>/vote/`, a static blind pairwise voting page: same brief, two setups, anonymous ids, keyboard 1/2/3. Votes are exported as JSON. `bench tally` turns them into Bradley-Terry ratings per setup. The key that maps ids back to setups stays outside `vote/`.
 

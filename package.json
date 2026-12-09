@@ -5,15 +5,20 @@
   "description": "Harness for the 1,000-page anti-slop skill benchmark: same briefs, many setups, repeated runs, neutral scoring.",
   "type": "module",
   "license": "MIT",
-  "bin": { "bench": "./src/cli.mjs" },
+  "bin": {
+    "bench": "./src/cli.mjs"
+  },
   "scripts": {
     "bench": "node src/cli.mjs",
     "vendor": "bash scripts/vendor.sh",
     "test:dry": "bash scripts/dry-run.sh"
   },
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "dependencies": {
     "@axe-core/playwright": "^4.10.0",
+    "@huggingface/transformers": "^4.3.2",
     "playwright": "^1.59.1",
     "yaml": "^2.6.0"
   }

@@ -4,6 +4,7 @@
 import { readdirSync, readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { p } from '../lib/config.mjs';
+import { samenessReport, loadFingerprint, DEFAULT_WEIGHTS } from './sameness.mjs';
 
 const readJSON = f => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return null; } };
 const median = a => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
@@ -108,6 +109,11 @@ export function buildReport(batch, { bench, setups, briefs }) {
       dailydev_upvotes_90d: h.dailydev_upvotes_90d ?? '',
     };
   });
+  // Sameness: house style (own runs, same brief), across briefs, distance from no-skill, and why.
+  const weights = { ...DEFAULT_WEIGHTS, ...(bench?.sameness_weights || {}) };
+  const sm = samenessReport(rows.filter(r => r.built).map(r => ({ run_id: r.run_id, setup: r.setup, brief: r.brief, fp: loadFingerprint(join(runsDir, r.run_id)) })), weights);
+  for (const s of summary) Object.assign(s, { house_style: sm.perSetup[s.setup]?.house_style ?? null, across_briefs: sm.perSetup[s.setup]?.across_briefs ?? null, vs_no_skill: sm.perSetup[s.setup]?.vs_no_skill ?? null, style_why: sm.perSetup[s.setup]?.why ?? '' });
+
   // Rank: lower Slop Cop median is better. A setup whose interval overlaps the one above it is marked as a tie.
   summary.sort((a, b) => (a.slopcop_median ?? 999) - (b.slopcop_median ?? 999));
   summary.forEach((s, i) => {
@@ -130,14 +136,15 @@ export function buildReport(batch, { bench, setups, briefs }) {
   writeFileSync(join(out, 'pages.csv'), csv(rows));
   writeFileSync(join(out, 'setups.csv'), csv(summary));
   if (tells.length && patterns.length) writeFileSync(join(out, 'tells.csv'), csv(tells));
-  writeFileSync(join(out, 'index.html'), html(batch, summary, rows, patterns, tells, readJSON(join(base, 'lock.json')), evidence));
+  if (sm.pairs.length) writeFileSync(join(out, 'sameness.csv'), csv(sm.pairs));
+  writeFileSync(join(out, 'index.html'), html(batch, summary, rows, patterns, tells, readJSON(join(base, 'lock.json')), evidence, sm));
   console.log(`report: results/${batch}/report/index.html (${rows.length} pages, ${summary.length} setups)`);
   for (const s of summary) console.log(`  ${s.rank}. ${s.setup}${s.tie_with_above ? ' (tie)' : ''}: slopcop ${s.slopcop_median} [${s.slopcop_ci_low}-${s.slopcop_ci_high}], invented ${s.invented_pct}%, works ${s.works_pct}%, cost $${s.cost_median}`);
 }
 
 const e = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-function html(batch, summary, rows, patterns, tells, lock, evidence = {}) {
+function html(batch, summary, rows, patterns, tells, lock, evidence = {}, sm = { perBrief: {} }) {
   const ev = v => { const t = JSON.stringify(v ?? null); return t.length > 240 ? t.slice(0, 240) + '…' : t; };
   const tileTitle = r => Object.entries(evidence[r.run_id] || {}).map(([k, v]) => `${k}: ${ev(v)}`).join('\n') || 'No Slop Cop pattern fired';
   const cellTitle = (setup, pat) => rows.filter(r => r.setup === setup && r.built && (evidence[r.run_id] || {})[pat] !== undefined)
@@ -166,6 +173,10 @@ ${summary.map(s => `<tr><td>${s.rank}${s.tie_with_above ? ' <span class="tie">ti
 ${patterns.length ? `<h2>Tells each setup leaves (share of its pages)</h2>
 <table><tr><th>Setup</th>${patterns.map(x => `<th>${e(x)}</th>`).join('')}</tr>
 ${tells.map(t => `<tr><td>${e(t.setup)}</td>${patterns.map(x => `<td title="${e(cellTitle(t.setup, x))}">${t[x] === null || t[x] === undefined ? '–' : t[x] + '%'}</td>`).join('')}</tr>`).join('\n')}</table>` : ''}
+<h2>Sameness (0 = nothing in common, 100 = the same page)</h2>
+<table><tr><th>Setup</th><th title="Mean sameness between this setup's own runs of the same brief">House style</th><th title="Mean sameness between this setup's pages for different briefs">Across briefs</th><th title="Mean sameness to the no-skill pages for the same brief">vs no skill</th><th>Most common look</th></tr>
+${summary.map(s => `<tr><td>${e(s.name)}</td><td>${s.house_style ?? '–'}</td><td>${s.across_briefs ?? '–'}</td><td>${s.vs_no_skill ?? '–'}</td><td style="text-align:left">${e(s.style_why)}</td></tr>`).join('\n')}</table>
+<p class="muted">Convergence (mean sameness across different setups, same brief): ${Object.entries(sm.perBrief).map(([b, v]) => `${e(b)} ${v.convergence ?? '–'}`).join(' · ') || '–'}. Every pair and its parts: sameness.csv.</p>
 <h2>The wall</h2>
 <select id="fs"><option value="">All setups</option>${summary.map(s => `<option>${e(s.setup)}</option>`).join('')}</select>
 <select id="fb"><option value="">All briefs</option>${[...new Set(rows.map(r => r.brief))].map(b => `<option>${e(b)}</option>`).join('')}</select>

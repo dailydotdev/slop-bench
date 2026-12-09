@@ -8,6 +8,7 @@ import { AxeBuilder } from '@axe-core/playwright';
 import { serveSite } from '../lib/serve.mjs';
 import { inventedCheck } from './invented.mjs';
 import { formsCheck } from './forms.mjs';
+import { styleFingerprint, dhash, embedImage } from './style.mjs';
 import { p } from '../lib/config.mjs';
 
 let slopcop;
@@ -87,7 +88,15 @@ export async function scoreRun({ runDir, brief, browser, bench }) {
     } catch (e) { score.axe = { error: String(e.message || e) }; }
     score.invented = await inventedCheck(page, brief.factsText).catch(e => ({ error: String(e.message || e) }));
 
-    // 5. forms and required links
+    // 5. style fingerprint for the sameness score (before the form check changes the page)
+    score.style = await styleFingerprint(page).catch(e => ({ error: String(e.message || e) }));
+    const fold = join(shotsDir, '1440-fold.png');
+    if (existsSync(fold) && !score.style.error) {
+      score.style.dhash = await dhash(page, fold).catch(() => null);
+      score.style.embedding = await embedImage(fold, join(shotsDir, 'embed.json'));
+    }
+
+    // 6. forms and required links
     score.forms = await formsCheck(page, server.url, server.received, brief).catch(e => ({ error: String(e.message || e) }));
     await ctx.close();
   } finally {
