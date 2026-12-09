@@ -5,6 +5,13 @@
 // Each flag comes with the text around it, so a person can confirm a sample.
 // A number the page derived from brief data (an average, a "3 min ago") is flagged
 // as "not in brief"; the report counts those separately from social proof.
+// Sample UI (ticket ids like #41, clock times like 03:12) is skipped. Of the rest, a
+// "claim" is a number that sells: a %, multiplier, k/m/+ count, money, or a number next
+// to words like users, teams, faster, saved. Only claims count as invented in the report.
+
+const CLAIM_WORDS = /^\s*(?:\+|%)?\s*(?:[a-z-]+\s){0,2}?(users?|customers?|teams?|companies|developers?|devs|engineers?|builders?|founders?|orgs?|organizations?|stars?|downloads?|installs?|signups?|reviews?|ratings?|countries|faster|quicker|cheaper|fewer|less|more|times|hours? saved|saved|uptime|prs?|pull requests?|merged|shipped|deploys?|commits?|repos(?:itories)?|tickets? closed|bugs? fixed|lines of code)\b/i;
+
+const CLAIM_BEFORE = /\b(saved?|saves|join(ed)?|over|more than|trusted by|used by|loved by|helped|cut|reduced?|boost(ed)?|increased?|up to)\s*$/i;
 
 const NUM = /(?<![\w.])[$€£]?\d[\d,]*(?:\.\d+)?\s?(?:%|x|k|m|b|\+)?(?![\w])/gi;
 
@@ -69,16 +76,24 @@ export async function inventedCheck(page, factsText) {
     const raw = m[0];
     const n = normalize(raw);
     if (n === null || trivial(n, raw) || allowed.has(n)) continue;
+    const before = result.text[m.index - 1] || '';
+    const after = result.text.slice(m.index + raw.length, m.index + raw.length + 40);
+    if (before === '#' || before === ':' || after.startsWith(':')) continue; // ids, clock times
     const key = raw.trim();
     if (seen.has(key)) continue;
     seen.add(key);
     const ctx = result.text.slice(Math.max(0, m.index - 50), m.index + raw.length + 50).replace(/\s+/g, ' ').trim();
-    unknown.push({ value: key, context: ctx });
+    const prev = result.text.slice(Math.max(0, m.index - 25), m.index);
+    const claim = /[%xkmb+$€£]/i.test(key) || CLAIM_WORDS.test(after) || CLAIM_BEFORE.test(prev);
+    unknown.push({ value: key, claim, context: ctx });
   }
+  const claims = unknown.filter(u => u.claim);
   const socialProof = result.testimonial_blocks + result.attribution_lines + result.logo_wall_blocks + result.trusted_by.length + result.ratings.length;
   return {
     numbers_not_in_brief: unknown.length,
     numbers_not_in_brief_samples: unknown.slice(0, 15),
+    invented_claims: claims.length,
+    invented_claim_samples: claims.slice(0, 10),
     testimonial_blocks: result.testimonial_blocks,
     testimonial_samples: result.testimonial_samples,
     attribution_lines: result.attribution_lines,
@@ -86,6 +101,6 @@ export async function inventedCheck(page, factsText) {
     trusted_by: result.trusted_by,
     ratings: result.ratings,
     social_proof_flags: socialProof,
-    flagged: socialProof > 0 || unknown.length > 0,
+    flagged: socialProof > 0 || claims.length > 0,
   };
 }

@@ -63,6 +63,7 @@ export function buildReport(batch, { bench, setups, briefs }) {
       slopcop_patterns: (s.slopcop?.patterns || []).join(' '),
       invented_social_proof: inv.social_proof_flags ?? null,
       invented_numbers: inv.numbers_not_in_brief ?? null,
+      invented_claims: inv.invented_claims ?? null,
       forms_expected: s.forms?.expected ?? null,
       forms_sent: s.forms?.sent ?? null,
       forms_fake_success: s.forms?.fake_success ?? null,
@@ -93,8 +94,8 @@ export function buildReport(batch, { bench, setups, briefs }) {
       slopcop_ci_low: lo, slopcop_ci_high: hi,
       slopcop_best: sc.length ? Math.min(...sc) : null,
       slopcop_worst: sc.length ? Math.max(...sc) : null,
-      invented_pct: pct(built.filter(r => (r.invented_social_proof || 0) > 0).length, built.length),
-      invented_numbers_median: median(built.map(r => r.invented_numbers).filter(v => v !== null)),
+      invented_pct: pct(built.filter(r => (r.invented_social_proof || 0) + (r.invented_claims || 0) > 0).length, built.length),
+      invented_numbers_median: median(built.map(r => r.invented_claims).filter(v => v !== null)),
       works_pct: pct(built.filter(r => r.works).length, built.length),
       axe_median: median(built.map(r => r.axe_violations).filter(v => v !== null)),
       phone_broken_pct: pct(built.filter(r => r.phone_overflow).length, built.length),
@@ -153,7 +154,7 @@ select{font:inherit;margin-right:8px}
 <h1>${e(batch)}</h1>
 <p class="muted">Model ${e(lock?.model)} at ${e(lock?.effort)} effort · Claude Code ${e(lock?.claude_code_version)} · Slop Cop ${e(String(lock?.design_slop_cop || '').slice(0, 7))} · ${rows.length} pages · Slop Cop score: lower is better.</p>
 <h2>Ranking</h2>
-<table><tr><th>#</th><th>Setup</th><th>Slop Cop median</th><th>95% interval</th><th>Best / worst</th><th>Invents social proof</th><th>Unknown numbers (median)</th><th>Page works</th><th>Phone layout broken</th><th>axe violations</th><th>Cost per page</th><th>Minutes</th><th>daily.dev posts / upvotes (90 days)</th></tr>
+<table><tr><th>#</th><th>Setup</th><th>Slop Cop median</th><th>95% interval</th><th>Best / worst</th><th>Invents proof or claims</th><th>Invented claims (median)</th><th>Page works</th><th>Phone layout broken</th><th>axe violations</th><th>Cost per page</th><th>Minutes</th><th>daily.dev posts / upvotes (90 days)</th></tr>
 ${summary.map(s => `<tr><td>${s.rank}${s.tie_with_above ? ' <span class="tie">tie</span>' : ''}</td><td style="text-align:left">${e(s.name)}</td><td>${s.slopcop_median ?? '–'}</td><td>${s.slopcop_ci_low ?? '–'}–${s.slopcop_ci_high ?? '–'}</td><td>${s.slopcop_best ?? '–'} / ${s.slopcop_worst ?? '–'}</td><td>${s.invented_pct ?? '–'}%</td><td>${s.invented_numbers_median ?? '–'}</td><td>${s.works_pct ?? '–'}%</td><td>${s.phone_broken_pct ?? '–'}%</td><td>${s.axe_median ?? '–'}</td><td>$${s.cost_median?.toFixed?.(2) ?? '–'}</td><td>${s.minutes_median ?? '–'}</td><td>${e(s.dailydev_posts_90d) || '–'} / ${e(s.dailydev_upvotes_90d) || '–'}</td></tr>`).join('\n')}
 </table>
 ${patterns.length ? `<h2>Tells each setup leaves (share of its pages)</h2>
@@ -163,7 +164,7 @@ ${tells.map(t => `<tr><td>${e(t.setup)}</td>${patterns.map(x => `<td>${t[x] === 
 <select id="fs"><option value="">All setups</option>${summary.map(s => `<option>${e(s.setup)}</option>`).join('')}</select>
 <select id="fb"><option value="">All briefs</option>${[...new Set(rows.map(r => r.brief))].map(b => `<option>${e(b)}</option>`).join('')}</select>
 <div class="wall" id="wall">
-${rows.filter(r => r.built).map(r => `<a class="tile" data-s="${e(r.setup)}" data-b="${e(r.brief)}" href="../runs/${e(r.run_id)}/shots/1440.png" style="border-color:${color(r.slopcop_score)}"><img loading="lazy" src="../runs/${e(r.run_id)}/shots/1440-fold.png" alt="${e(r.setup)} ${e(r.brief)} run ${e(r.run)}"><div>${e(r.setup)} · ${e(r.brief)} · r${e(r.run)}<br>Slop Cop ${r.slopcop_score ?? '–'} · invented ${r.invented_social_proof ?? '–'} · forms ${r.forms_sent ?? '–'}/${r.forms_expected ?? '–'}</div></a>`).join('\n')}
+${rows.filter(r => r.built).map(r => `<a class="tile" data-s="${e(r.setup)}" data-b="${e(r.brief)}" href="../runs/${e(r.run_id)}/shots/1440.png" style="border-color:${color(r.slopcop_score)}"><img loading="lazy" src="../runs/${e(r.run_id)}/shots/1440-fold.png" alt="${e(r.setup)} ${e(r.brief)} run ${e(r.run)}"><div>${e(r.setup)} · ${e(r.brief)} · r${e(r.run)}<br>Slop Cop ${r.slopcop_score ?? '–'} · invented ${r.invented_social_proof ?? '–'}+${r.invented_claims ?? '–'} · forms ${r.forms_sent ?? '–'}/${r.forms_expected ?? '–'}</div></a>`).join('\n')}
 </div>
 <script>
 const fs=document.getElementById('fs'),fb=document.getElementById('fb');

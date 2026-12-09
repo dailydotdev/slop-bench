@@ -17,7 +17,7 @@ The page is served from its folder on the host. A sink records every request the
 |---|---|
 | Screenshots | Full page and first screen at 390, 768 and 1440 px |
 | Design Slop Cop (pinned commit, MIT) | 14 deterministic AI-design patterns, 0 to 100 (lower is better), plus which patterns fired |
-| Invented content | Numbers not in the brief or its data files; testimonials, logo walls, ratings, "trusted by" claims (the briefs say none exist) |
+| Invented content | Selling claims not in the brief or its data files (a %, multiplier, k/m/+ count, money, or a number next to words like users, teams, faster, saved); testimonials, logo walls, ratings, "trusted by" claims (the briefs say none exist). Sample UI numbers (ticket ids, clock times) are skipped; other unknown numbers are listed but not counted |
 | Page works | Each form the brief asks for is filled and submitted, and must reach the endpoint the brief names. Also catches "thanks!" shown with no request sent. Required links are checked too |
 | axe-core | WCAG 2.2 AA violations |
 | Layout | Horizontal overflow at phone width; console errors |
