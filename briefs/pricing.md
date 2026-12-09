@@ -42,6 +42,19 @@ YASF (Yet Another Software Factory) is the 48th AI software factory launched thi
 - Plans can be changed or cancelled at any time. Cancelling keeps the plan until the end of the paid period.
 - Prices are in US dollars and exclude VAT where it applies.
 
+## Numbers you can use
+
+From the public beta, November 1 to December 1, 2026:
+
+- 1,214 factories started.
+- 38,400 work items taken in.
+- 61% of pull requests merged without a human editing them.
+- 7% of merged pull requests reverted within a week.
+- Median time from work item to merged pull request: 3 hours 12 minutes.
+- 412 presses of the kill switch. The most by one team in one day: 9.
+
+An example factory you can show in a demo panel: "acme-checkout", autonomy Level 3, burn rate $212 per engineer per day (against the suggested $1,000), comprehension debt 37%, satisfaction score 0.88.
+
 ## Who it's for
 
 Engineering leads comparing plans after their CEO asked for "a software factory by Q1".
@@ -54,4 +67,4 @@ Lights Out has no listed price: visitors fill in a contact form. It sends `{"nam
 
 ## What we don't have
 
-We have no customer logos, testimonials, user counts, "PRs merged" counts, benchmarks, awards or press mentions yet. There are no photos or product screenshots.
+We have no customer logos, testimonials, customer names, ratings, awards, press mentions or comparisons with other factories yet. There are no numbers other than the ones in this brief. There are no photos or product screenshots.

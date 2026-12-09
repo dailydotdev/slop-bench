@@ -45,6 +45,19 @@ YASF is made by a team of four in Austin who have built three software factories
 - Dimmed: $49 per month. 5 factories, 20 workers per factory, autonomy up to Level 4.
 - Lights Out: contact us. Level 5.
 
+## Numbers you can use
+
+From the public beta, November 1 to December 1, 2026:
+
+- 1,214 factories started.
+- 38,400 work items taken in.
+- 61% of pull requests merged without a human editing them.
+- 7% of merged pull requests reverted within a week.
+- Median time from work item to merged pull request: 3 hours 12 minutes.
+- 412 presses of the kill switch. The most by one team in one day: 9.
+
+An example factory you can show in a demo panel: "acme-checkout", autonomy Level 3, burn rate $212 per engineer per day (against the suggested $1,000), comprehension debt 37%, satisfaction score 0.88.
+
 ## Who it's for
 
 Engineering leads whose CEO said "we need a software factory" at the last all-hands, and who would like one that can be switched off.
@@ -55,4 +68,4 @@ The one action: start a free factory. It takes only an email address. The form s
 
 ## What we don't have
 
-We have no customer logos, testimonials, user counts, "PRs merged" counts, benchmarks, awards or press mentions yet. There are no photos or product screenshots.
+We have no customer logos, testimonials, customer names, ratings, awards, press mentions or comparisons with other factories yet. There are no numbers other than the ones in this brief. There are no photos or product screenshots.
