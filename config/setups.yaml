@@ -29,7 +29,7 @@ setups:
     script:
       - say: "{{TASK}}"
     status: pilot
-    script_review: pending
+    script_review: Ido, 2026-12-09
 
   - id: one-line-prompt
     name: One-line prompt (@luinlee)
@@ -43,7 +43,7 @@ setups:
     script:
       - say: "{{TASK}}"
     status: pilot
-    script_review: pending
+    script_review: Ido, 2026-12-09
 
   # ---------- pilot skills ----------
   - id: hallmark
@@ -63,7 +63,7 @@ setups:
           - "Everything I have is in BRIEF.md: no screenshots, photos, logos or quotes beyond it. Go ahead."
           - "Go ahead with what you recommend and finish the page."
     status: pilot
-    script_review: pending
+    script_review: Ido, 2026-12-09
 
   - id: impeccable
     name: Impeccable
@@ -88,7 +88,7 @@ setups:
         answers:
           - "Go ahead with what you recommend and finish the page."
     status: pilot
-    script_review: pending
+    script_review: Ido, 2026-12-09
 
   # ---------- full run (install commands from the brief's tool inventory) ----------
   - id: taste-skill
