@@ -206,7 +206,7 @@ async function main() {
     }
   }
   record.install = { ok: true, steps: steps.length, ms: Date.now() - t0 };
-  record.installed_hash = hashTree([join(HOME, '.claude'), join(HOME, '.agents'), join(workDir, '.claude'), join(workDir, 'CLAUDE.md'), join(workDir, 'AGENTS.md')].filter(p => !p.endsWith('.claude.json')));
+  record.installed_hash = hashTree([join(HOME, '.claude'), join(HOME, '.agents'), join(workDir, '.claude'), join(workDir, 'CLAUDE.md'), join(workDir, 'AGENTS.md'), join(workDir, 'DESIGN.md')].filter(p => !p.endsWith('.claude.json')));
 
   // 2. files
   for (const [rel, content] of Object.entries(job.setup.files || {})) {

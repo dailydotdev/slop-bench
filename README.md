@@ -63,6 +63,7 @@ A real run refuses to start without `--yes` and without a token, and only runs i
 - The briefs carry the facts and say what doesn't exist. They give no design direction.
 - No setup of our own is entered.
 - Vendor linters (Impeccable detect, Hallmark sloplint) are not used for the ranking.
+- The image has `pip3` (Ubuntu `python3-pip`) for skills with a Python part, such as ux-skill's engine; same image for every setup.
 - The browser in the container (`/usr/local/bin/chromium`, also `CHROME_PATH` and `PUPPETEER_EXECUTABLE_PATH`) runs with `--no-sandbox` for every setup, because Chrome's sandbox can't start inside the container.
 - Claude Code itself ships with bundled skills, including one called `design`. The "no skill" control is Claude Code as installed, and every setup runs on top of the same defaults.
 

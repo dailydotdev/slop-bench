@@ -9,6 +9,9 @@ ARG CLAUDE_CODE_VERSION=2.1.337
 COPY docker/extra-ca/ /usr/local/share/ca-certificates/extra/
 RUN for f in /usr/local/share/ca-certificates/extra/*.crt; do [ -f "$f" ] && cat "$f" >> /etc/ssl/certs/ca-certificates.crt; done; true
 
+# pip for skills with a Python part (ux-skill's engine). Same for every setup.
+RUN apt-get update && apt-get install -y --no-install-recommends python3-pip && rm -rf /var/lib/apt/lists/* && pip3 --version
+
 # One stable Chrome path for skills that check their own pages (Hallmark, Impeccable, Taste...).
 # A wrapper, not a symlink: Chrome's sandbox can't start inside this container, so every setup
 # gets the same browser with --no-sandbox instead of spending turns working around it.
@@ -26,7 +29,7 @@ RUN useradd -m -s /bin/bash bench
 USER bench
 ENV HOME=/home/bench \
     NPM_CONFIG_PREFIX=/home/bench/.npm-global \
-    PATH=/home/bench/.npm-global/bin:$PATH \
+    PATH=/home/bench/.npm-global/bin:/home/bench/.local/bin:$PATH \
     CHROME_PATH=/usr/local/bin/chromium \
     PUPPETEER_EXECUTABLE_PATH=/usr/local/bin/chromium \
     PUPPETEER_SKIP_DOWNLOAD=1 \
