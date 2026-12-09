@@ -1,19 +1,33 @@
 # The 1,000-page test: global settings. Every setup gets exactly these.
 
-agent: claude-code
-model: claude-opus-5-5          # Ido, Dec 9
-effort: medium                  # Ido, Dec 9
-claude_code_version: 2.1.337    # pinned in the runner image (docker/Dockerfile)
+# The coding agents under test. Every setup runs on each agent that has a path for it
+# (setups.yaml: a setup's `codex:` block). Both CLIs are pinned in the runner image.
+agents:
+  claude-code:
+    cli: claude
+    model: claude-opus-5-5      # Ido, Dec 9
+    effort: medium              # Ido, Dec 9
+    version: 2.1.337            # docker/Dockerfile CLAUDE_CODE_VERSION
+    # Subscription: `claude setup-token`, then export CLAUDE_CODE_OAUTH_TOKEN.
+    auth_env: [CLAUDE_CODE_OAUTH_TOKEN, ANTHROPIC_API_KEY]
+  codex:
+    cli: codex
+    model: gpt-6.2-sol          # Ido, Dec 9
+    effort: medium              # passed as -c model_reasoning_effort=medium
+    version: 0.172.0            # docker/Dockerfile CODEX_VERSION (newest release older than 7 days on Dec 9)
+    # ChatGPT plan: CODEX_AUTH_JSON="$(base64 < ~/.codex/auth.json)". The driver writes it
+    # to ~/.codex/auth.json inside the container. Or an API key in OPENAI_API_KEY.
+    auth_env: [CODEX_AUTH_JSON, OPENAI_API_KEY]
+
+run_agents: [claude-code, codex]  # default for `run` and `plan`; override with --agents
 
 runs_per_cell: 5                # each setup x brief is built this many times
 
-# Auth. The container gets only these variables (whichever are set), nothing else.
-# Subscription: run `claude setup-token` once and export CLAUDE_CODE_OAUTH_TOKEN.
-auth_env: [CLAUDE_CODE_OAUTH_TOKEN, ANTHROPIC_API_KEY]
+# Auth: each container gets only its own agent's auth_env variables (whichever are set).
 
 timeouts:
   install_minutes: 10
-  turn_minutes: 60              # one `claude -p` turn
+  turn_minutes: 60              # one agent turn (`claude -p` / `codex exec`)
   run_minutes: 90               # all turns of one page
 
 # Costs are what Claude Code reports. On a subscription that is the API-equivalent
@@ -26,9 +40,11 @@ caps:
 # the harness sends the setup's fixed follow-up answer, at most this many times.
 max_followups: 2
 
-# Usage limits (subscription): when Claude Code reports a limit, stop starting
-# pages, wait this long, then retry. 0 = stop the batch and resume later by hand.
-limit_wait_minutes: 30
+# Usage limits (subscription). When an agent reports a limit, that agent's queue stops
+# (the other agent keeps going), STATUS.md says what happened, and every this-many
+# minutes one page is retried; once it goes through, the queue resumes by itself.
+# 0 (or `run --no-wait`) = stop instead, and resume later with the same command.
+limit_wait_minutes: 15
 
 concurrency: 2
 

@@ -4,6 +4,7 @@ ARG BASE_IMAGE=mcr.microsoft.com/playwright:v1.59.1-noble
 FROM ${BASE_IMAGE}
 
 ARG CLAUDE_CODE_VERSION=2.1.337
+ARG CODEX_VERSION=0.172.0
 
 # Optional extra CA (only needed behind a TLS-inspecting proxy). Empty by default.
 COPY docker/extra-ca/ /usr/local/share/ca-certificates/extra/
@@ -22,7 +23,7 @@ RUN CHROME_BIN="$(find /ms-playwright -path '*chrome-linux*/chrome' -type f | he
     && cat /usr/local/bin/chromium \
     && /usr/local/bin/chromium --version
 
-RUN npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} && npm cache clean --force
+RUN npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} @openai/codex@${CODEX_VERSION} && npm cache clean --force && claude --version && codex --version
 
 # Non-root user; skills install into this HOME (and global npm into ~/.npm-global).
 RUN useradd -m -s /bin/bash bench

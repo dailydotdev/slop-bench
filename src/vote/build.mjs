@@ -6,12 +6,13 @@
 import { readdirSync, readFileSync, writeFileSync, mkdirSync, copyFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { p } from '../lib/config.mjs';
+import { p, parseRunId } from '../lib/config.mjs';
 
 export function buildVote(batch, { pairs = 300 } = {}) {
   if (!batch) throw new Error('--batch NAME is required');
   const base = p('results', batch);
   const runs = readdirSync(join(base, 'runs')).filter(id => !id.startsWith('.') && existsSync(join(base, 'runs', id, 'shots', '1440.png')));
+  const entrant = id => { const r = parseRunId(id); return `${r.agent}__${r.setup}`; }; // agent + setup
   const anon = id => createHash('sha256').update(batch + ':' + id).digest('hex').slice(0, 10);
   const out = join(base, 'vote');
   mkdirSync(join(out, 'img'), { recursive: true });
@@ -26,11 +27,11 @@ export function buildVote(batch, { pairs = 300 } = {}) {
   let seed = 42;
   const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
   const byBrief = {};
-  for (const id of runs) (byBrief[id.split('__')[1]] ||= []).push(id);
+  for (const id of runs) (byBrief[parseRunId(id).brief] ||= []).push(id);
   const all = [];
   for (const ids of Object.values(byBrief))
     for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++)
-      if (ids[i].split('__')[0] !== ids[j].split('__')[0]) all.push(rnd() < 0.5 ? [ids[i], ids[j]] : [ids[j], ids[i]]);
+      if (entrant(ids[i]) !== entrant(ids[j])) all.push(rnd() < 0.5 ? [ids[i], ids[j]] : [ids[j], ids[i]]);
   for (let i = all.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [all[i], all[j]] = [all[j], all[i]]; }
   const chosen = all.slice(0, pairs).map(([a, b]) => [anon(a), anon(b)]);
   writeFileSync(join(out, 'pairs.json'), JSON.stringify(chosen));

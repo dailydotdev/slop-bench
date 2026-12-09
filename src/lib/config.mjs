@@ -67,3 +67,29 @@ export function select(all, ids, what) {
 export function taskText() {
   return readFileSync(p('prompts', 'task.md'), 'utf8');
 }
+
+// ---------- agents ----------
+
+// The setup as one agent runs it. Claude Code: the setup as written. Codex: the setup's
+// `codex:` block on top of it (same / install / verify / files / files_rename / replace /
+// script), or null with a reason when the setup has no Codex path.
+export function agentVariant(setup, agent) {
+  if (agent === 'claude-code') return { setup, reason: null };
+  const c = setup[agent];
+  if (!c) return { setup: null, reason: `no ${agent} path declared` };
+  if (c.unavailable) return { setup: null, reason: c.unavailable };
+  if (c.same) return { setup, reason: null };
+  const replace = s => Object.entries(c.replace || {}).reduce((t, [a, b]) => t.replaceAll(a, b), s);
+  const files = c.files || Object.fromEntries(Object.entries(setup.files || {}).map(([k, v]) => [c.files_rename?.[k] || k, v]));
+  const script = c.script || (setup.script || []).map(t => ({ ...t, say: replace(t.say), answers: t.answers }));
+  return { setup: { ...setup, install: c.install ?? setup.install, verify: c.verify ?? setup.verify, files, script }, reason: null };
+}
+
+// Run ids: <agent>__<setup>__<brief>__r<k>. Batches from before agents existed use
+// <setup>__<brief>__r<k> and were all Claude Code.
+export function parseRunId(id) {
+  const parts = id.split('__');
+  if (parts.length >= 4) { const [agent, setup, brief, run] = parts; return { agent, setup, brief, run }; }
+  const [setup, brief, run] = parts;
+  return { agent: 'claude-code', setup, brief, run };
+}

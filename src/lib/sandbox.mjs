@@ -2,34 +2,57 @@
 // development only, on this machine with a throwaway HOME.
 //
 // The container sees: the project folder (/work), the job file and the driver (read-only),
-// an output folder (/out), and only the auth variables listed in bench.yaml. Nothing else
-// from this machine: no SSH keys, no git credentials, no other env.
+// an output folder (/out), and only its own agent's auth variables (bench.yaml agents.<a>.auth_env).
+// Nothing else from this machine: no SSH keys, no git credentials, no other env.
+// Containers carry the labels tpt=1 and tpt.batch=<batch>, so a crashed run's leftovers
+// can be found and removed (cleanupOrphans).
 
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { p } from './config.mjs';
 
-export function authEnv(bench) {
+export function authEnv(bench, agent) {
   const env = {};
-  for (const k of bench.auth_env || []) if (process.env[k]) env[k] = process.env[k];
+  for (const k of bench.agents?.[agent]?.auth_env || []) if (process.env[k]) env[k] = process.env[k];
   return env;
+}
+
+const running = new Set(); // child processes of this run, for Ctrl-C
+
+// Stop everything this process started for a batch: the docker clients and, by label,
+// their containers (killing the client alone leaves the container running).
+export function killRunning(batch) {
+  for (const c of running) { try { c.kill('SIGKILL'); } catch {} }
+  if (batch) cleanupOrphans(batch, { quiet: true });
+}
+
+// Remove containers left by an earlier run of this batch (crash, kill -9, sleep).
+export function cleanupOrphans(batch, { quiet = false } = {}) {
+  try {
+    const ids = execFileSync('docker', ['ps', '-aq', '--filter', 'label=tpt=1', '--filter', `label=tpt.batch=${batch}`], { encoding: 'utf8' }).trim().split(/\s+/).filter(Boolean);
+    if (ids.length) execFileSync('docker', ['rm', '-f', ...ids], { stdio: 'ignore' });
+    if (ids.length && !quiet) console.log(`removed ${ids.length} leftover container(s) from an earlier run of ${batch}`);
+    return ids.length;
+  } catch { return 0; }
 }
 
 function run(cmd, args, opts, logFile) {
   return new Promise(resolve => {
     const child = spawn(cmd, args, { ...opts, stdio: ['ignore', 'pipe', 'pipe'] });
+    running.add(child);
     let out = '';
     child.stdout.on('data', d => { out += d; });
     child.stderr.on('data', d => { out += d; });
     child.on('close', code => {
+      running.delete(child);
       if (logFile) writeFileSync(logFile, out);
       resolve({ code, out });
     });
   });
 }
 
-export async function runInSandbox({ bench, job, runDir, isolation, agent }) {
+export async function runInSandbox({ bench, job, runDir, isolation, mode, batch }) {
   const work = join(runDir, 'work');
   const out = join(runDir, 'out');
   mkdirSync(out, { recursive: true });
@@ -38,10 +61,11 @@ export async function runInSandbox({ bench, job, runDir, isolation, agent }) {
 
   if (isolation === 'docker') {
     const d = bench.docker;
-    const name = `tpt-${job.run_id}`.replace(/[^a-zA-Z0-9_.-]/g, '-').slice(0, 120);
-    const containerJob = { ...job, mock: job.mock && { fixtures: job.mock.fixtures.map(f => f.replace(p('fixtures'), '/bench/fixtures')) } };
+    const name = `tpt-${batch || "x"}-${job.run_id}`.replace(/[^a-zA-Z0-9_.-]/g, '-').slice(0, 120);
+    const containerJob = { ...job, mock: job.mock && { ...job.mock, fixtures: job.mock.fixtures.map(f => f.replace(p('fixtures'), '/bench/fixtures')) } };
     writeFileSync(jobFile, JSON.stringify(containerJob, null, 2));
     const args = ['run', '--rm', '--name', name,
+      '--label', 'tpt=1', '--label', `tpt.batch=${batch || '_none'}`, '--label', `tpt.run=${job.run_id}`,
       '--network', d.network || 'bridge',
       '--cpus', String(d.cpus || 2), '--memory', d.memory || '6g',
       '--security-opt', 'no-new-privileges',
@@ -50,7 +74,7 @@ export async function runInSandbox({ bench, job, runDir, isolation, agent }) {
       '-v', `${p('runner')}:/bench/runner:ro`,
       '-v', `${p('fixtures')}:/bench/fixtures:ro`,
       '-w', '/work'];
-    const env = { ...authEnv(bench) };
+    const env = mode === 'mock' ? {} : { ...authEnv(bench, job.agent_kind) };
     for (const k of d.pass_env || []) if (process.env[k]) env[k] = process.env[k];
     for (const k of Object.keys(env)) args.push('-e', k);    // value comes from our env, never the command line
     args.push(d.image, 'node', '/bench/runner/driver.mjs', '/bench/job.json', '/work', '/out');
@@ -62,7 +86,7 @@ export async function runInSandbox({ bench, job, runDir, isolation, agent }) {
 
   // local: a fresh HOME per run. Weaker than Docker (the setup's install runs on this
   // machine), so it's for harness development and the mock dry run only.
-  if (agent !== 'mock') throw new Error('isolation "local" is only allowed with --agent mock. Use docker for real runs.');
+  if (mode !== 'mock') throw new Error('isolation "local" is only allowed with --agent mock. Use docker for real runs.');
   writeFileSync(jobFile, JSON.stringify(job, null, 2));
   const home = join(runDir, 'home');
   mkdirSync(home, { recursive: true });

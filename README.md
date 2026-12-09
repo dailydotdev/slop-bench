@@ -42,17 +42,30 @@ npm run vendor                             # Design Slop Cop at the pinned commi
 docker build -f docker/Dockerfile -t thousand-page-runner:1 .
 
 export CLAUDE_CODE_OAUTH_TOKEN=...         # `claude setup-token` on the account used for the test
+export CODEX_AUTH_JSON="$(base64 < ~/.codex/auth.json)"   # after `codex login` (ChatGPT plan); or OPENAI_API_KEY
 
 node src/cli.mjs plan --pilot              # matrix, scripts not yet reviewed, cost estimate
 node src/cli.mjs install --setups hallmark,impeccable   # install-check in clean containers (free)
-node src/cli.mjs run --batch dry --pilot --runs 1 --agent mock          # whole pipeline, no model calls
-node src/cli.mjs run --batch pilot-1 --pilot --yes                      # the real pilot
+node src/cli.mjs run --batch dry --pilot --runs 1 --mock                # whole pipeline, no model calls
+node src/cli.mjs run --batch pilot-1 --pilot --yes                      # the real pilot, both agents
+node src/cli.mjs run --batch x --agents codex --setups hallmark --yes   # one agent, one setup
 node src/cli.mjs score  --batch pilot-1
 node src/cli.mjs report --batch pilot-1
 node src/cli.mjs vote   --batch pilot-1
 ```
 
-A real run refuses to start without `--yes` and without a token, and only runs in Docker. Re-running the same `run` command resumes and keeps finished pages. Caps are in `config/bench.yaml`: `per_page_usd` is passed to Claude Code as `--max-budget-usd`, and `total_usd` stops scheduling new pages.
+A real run refuses to start without `--yes` and without a login for each agent, and only runs in Docker. Caps are in `config/bench.yaml`: `per_page_usd` is passed to Claude Code as `--max-budget-usd`, and `total_usd` stops scheduling new pages. Codex reports tokens, not dollars, so its pages have tokens and no cost.
+
+### Two agents
+
+`bench.yaml` `agents` holds each agent's model, effort and pinned CLI version: Claude Code (`claude -p`, stream-json) and Codex (`codex exec --json`, resumed with `codex exec resume <thread id>`, `-c model_reasoning_effort=...`, `--dangerously-bypass-approvals-and-sandbox` because the container is the sandbox, `--dangerously-bypass-hook-trust` so hooks a setup installs run as they do in Claude Code). Run ids are `<agent>__<setup>__<brief>__r<k>`. A setup's `codex:` block in `setups.yaml` says how it runs on Codex: the skills CLI with `--agent codex` (skills land in `~/.agents/skills`), `$name` instead of `/name`, AGENTS.md instead of CLAUDE.md, the Codex plugin commands where a README gives them, or `unavailable` with the reason. Each container gets only its own agent's login. A ChatGPT-plan login is passed as `CODEX_AUTH_JSON` and written to `~/.codex/auth.json` inside the container, after the install hash, and never logged.
+
+### Usage limits, crashes and resuming
+
+- A page that hits a usage limit is marked `limited`, is never counted as failed, and is not scored. That agent stops starting pages; the other agent keeps going. `results/<batch>/STATUS.md` says which agent, when, how many pages are done and left, and the resume command, and the Mac shows a notification. Every `limit_wait_minutes` (15) one page is retried; once it goes through, the queue resumes by itself. `--no-wait` stops instead.
+- Running the same `run` command again resumes: built pages are kept; limited, interrupted and harness-error pages are redone from scratch in a fresh container and session. The earlier attempt is moved to `results/<batch>/attempts/<run_id>/aN` and listed in the page's `driver.json` `attempts`, so spend stays honest.
+- Ctrl-C or SIGTERM stops the containers and marks in-flight pages `interrupted`. After a kill -9 or a crash, the next run takes over the stale batch lock, removes leftover containers (labels `tpt=1`, `tpt.batch=<batch>`) and redoes the pages that were in flight. One run per batch at a time. The run keeps the Mac awake (`caffeinate -i`). `driver.json`, the lock and STATUS.md are written atomically.
+- Test the limit path without a model: `run --mock --mock-limit codex:3:1 --limit-wait 0.25` (Codex's 3rd page hits a fake limit, the first retry is still limited, the second goes through).
 
 `config/local.yaml` (git-ignored) overrides settings for one machine, for example `docker.network: host` and proxy variables behind a corporate proxy.
 

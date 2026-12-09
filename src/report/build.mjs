@@ -3,7 +3,7 @@
 
 import { readdirSync, readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { p } from '../lib/config.mjs';
+import { p, parseRunId } from '../lib/config.mjs';
 import { samenessReport, loadFingerprint, DEFAULT_WEIGHTS } from './sameness.mjs';
 
 const readJSON = f => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return null; } };
@@ -41,18 +41,24 @@ export function buildReport(batch, { bench, setups, briefs }) {
   const base = p('results', batch);
   const runsDir = join(base, 'runs');
   const rows = [];
+  const pending = [];
   const evidence = {}; // run_id -> { pattern: Slop Cop evidence }, for tooltips only (not in the CSVs)
   for (const id of readdirSync(runsDir).filter(d => !d.startsWith('.')).sort()) {
-    const [setup, brief, r] = id.split('__');
+    const { agent, setup, brief, run: r } = parseRunId(id);
     const d = readJSON(join(runsDir, id, 'out', 'driver.json')) || {};
+    // Unfinished pages (usage limit, interrupted) are redone on resume: not part of the results.
+    if (['limited', 'interrupted', 'harness_error', 'started'].includes(d.status)) { pending.push({ run_id: id, status: d.status }); continue; }
+    const entrant = `${agent}__${setup}`;
     const s = readJSON(join(runsDir, id, 'score.json')) || {};
     const inv = s.invented || {};
     evidence[id] = s.slopcop?.evidence || {};
     rows.push({
-      run_id: id, setup, brief, run: r?.replace('r', ''),
+      run_id: id, agent, setup, entrant, brief, run: r?.replace('r', ''),
       status: d.status || 'missing',
       built: !!s.built,
-      cost_usd: +(d.totals?.cost_usd || 0).toFixed(4),
+      cost_usd: d.totals?.cost_usd == null && d.agent === 'codex' ? null : +(d.totals?.cost_usd || 0).toFixed(4), // Codex reports tokens only
+      attempts: d.attempt || 1,
+      earlier_attempts_cost_usd: +(d.attempts || []).reduce((a, x) => a + (x.cost_usd || 0), 0).toFixed(4),
       agent_minutes: +((d.totals?.agent_ms || 0) / 60000).toFixed(2),
       wall_minutes: +((d.wall_ms || 0) / 60000).toFixed(2),
       turns: d.turns?.length || 0,
@@ -61,6 +67,7 @@ export function buildReport(batch, { bench, setups, briefs }) {
       input_tokens: d.totals?.input_tokens || 0,
       output_tokens: d.totals?.output_tokens || 0,
       cache_read_tokens: d.totals?.cache_read_tokens || 0,
+      reasoning_tokens: d.totals?.reasoning_tokens || 0,
       slopcop_score: s.slopcop?.score ?? null,
       slopcop_flagged: s.slopcop?.flagged ?? null,
       slopcop_patterns: (s.slopcop?.patterns || []).join(' '),
@@ -82,15 +89,19 @@ export function buildReport(batch, { bench, setups, briefs }) {
 
   const hype = loadHype();
   const bySetup = {};
-  for (const r of rows) (bySetup[r.setup] ||= []).push(r);
-  const summary = Object.entries(bySetup).map(([id, rs]) => {
+  for (const r of rows) (bySetup[r.entrant] ||= []).push(r);
+  const agentsIn = [...new Set(rows.map(r => r.agent))];
+  const label = (agent, setupId) => { const n = setups.find(s => s.id === setupId)?.name || setupId; return agentsIn.length > 1 ? `${n} (${agent === 'claude-code' ? 'Claude Code' : agent === 'codex' ? 'Codex' : agent})` : n; };
+  const summary = Object.entries(bySetup).map(([entrant, rs]) => {
+    const { agent, setup: id } = rs[0];
+    const costs = rs.map(r => r.cost_usd).filter(v => v !== null);
     const built = rs.filter(r => r.built);
     const sc = built.map(r => r.slopcop_score).filter(v => v !== null);
     const [lo, hi] = bootstrapCI(sc);
     const h = hype[id] || {};
     return {
-      setup: id,
-      name: setups.find(s => s.id === id)?.name || id,
+      entrant, agent, setup: id,
+      name: label(agent, id),
       pages: rs.length,
       built_pct: pct(built.length, rs.length),
       slopcop_median: median(sc),
@@ -102,8 +113,9 @@ export function buildReport(batch, { bench, setups, briefs }) {
       works_pct: pct(built.filter(r => r.works).length, built.length),
       axe_median: median(built.map(r => r.axe_violations).filter(v => v !== null)),
       phone_broken_pct: pct(built.filter(r => r.phone_overflow).length, built.length),
-      cost_median: median(rs.map(r => r.cost_usd)),
-      cost_total: +rs.reduce((a, r) => a + r.cost_usd, 0).toFixed(2),
+      cost_median: costs.length ? median(costs) : null,
+      cost_total: costs.length ? +rs.reduce((a, r) => a + (r.cost_usd || 0) + r.earlier_attempts_cost_usd, 0).toFixed(2) : null, // incl. redone attempts
+      tokens_median: median(rs.map(r => r.input_tokens + r.cache_read_tokens + r.output_tokens)),
       minutes_median: median(rs.map(r => r.wall_minutes)),
       dailydev_posts_90d: h.dailydev_posts_90d ?? '',
       dailydev_upvotes_90d: h.dailydev_upvotes_90d ?? '',
@@ -111,8 +123,8 @@ export function buildReport(batch, { bench, setups, briefs }) {
   });
   // Sameness: house style (own runs, same brief), across briefs, distance from no-skill, and why.
   const weights = { ...DEFAULT_WEIGHTS, ...(bench?.sameness_weights || {}) };
-  const sm = samenessReport(rows.filter(r => r.built).map(r => ({ run_id: r.run_id, setup: r.setup, brief: r.brief, fp: loadFingerprint(join(runsDir, r.run_id)) })), weights);
-  for (const s of summary) Object.assign(s, { house_style: sm.perSetup[s.setup]?.house_style ?? null, across_briefs: sm.perSetup[s.setup]?.across_briefs ?? null, vs_no_skill: sm.perSetup[s.setup]?.vs_no_skill ?? null, style_why: sm.perSetup[s.setup]?.why ?? '' });
+  const sm = samenessReport(rows.filter(r => r.built).map(r => ({ run_id: r.run_id, setup: r.entrant, agent: r.agent, base: r.setup, brief: r.brief, fp: loadFingerprint(join(runsDir, r.run_id)) })), weights);
+  for (const s of summary) { const x = sm.perSetup[s.entrant] || {}; Object.assign(s, { house_style: x.house_style ?? null, across_briefs: x.across_briefs ?? null, vs_no_skill: x.vs_no_skill ?? null, vs_other_agent: x.vs_other_agent ?? null, style_why: x.why ?? '' }); }
 
   // Rank: lower Slop Cop median is better. A setup whose interval overlaps the one above it is marked as a tie.
   summary.sort((a, b) => (a.slopcop_median ?? 999) - (b.slopcop_median ?? 999));
@@ -125,8 +137,8 @@ export function buildReport(batch, { bench, setups, briefs }) {
   // Tells: share of each setup's pages that trigger each Slop Cop pattern.
   const patterns = [...new Set(rows.flatMap(r => r.slopcop_patterns.split(' ').filter(Boolean)))].sort();
   const tells = summary.map(s => {
-    const built = bySetup[s.setup].filter(r => r.built);
-    const row = { setup: s.setup };
+    const built = bySetup[s.entrant].filter(r => r.built);
+    const row = { setup: s.name, entrant: s.entrant };
     for (const pat of patterns) row[pat] = pct(built.filter(r => r.slopcop_patterns.split(' ').includes(pat)).length, built.length);
     return row;
   });
@@ -138,8 +150,8 @@ export function buildReport(batch, { bench, setups, briefs }) {
   if (tells.length && patterns.length) writeFileSync(join(out, 'tells.csv'), csv(tells));
   if (sm.pairs.length) writeFileSync(join(out, 'sameness.csv'), csv(sm.pairs));
   writeFileSync(join(out, 'index.html'), html(batch, summary, rows, patterns, tells, readJSON(join(base, 'lock.json')), evidence, sm));
-  console.log(`report: results/${batch}/report/index.html (${rows.length} pages, ${summary.length} setups)`);
-  for (const s of summary) console.log(`  ${s.rank}. ${s.setup}${s.tie_with_above ? ' (tie)' : ''}: slopcop ${s.slopcop_median} [${s.slopcop_ci_low}-${s.slopcop_ci_high}], invented ${s.invented_pct}%, works ${s.works_pct}%, cost $${s.cost_median}`);
+  console.log(`report: results/${batch}/report/index.html (${rows.length} pages, ${summary.length} setups${pending.length ? `, ${pending.length} unfinished pages left out` : ''})`);
+  for (const s of summary) console.log(`  ${s.rank}. ${s.name}${s.tie_with_above ? ' (tie)' : ''}: slopcop ${s.slopcop_median} [${s.slopcop_ci_low}-${s.slopcop_ci_high}], invented ${s.invented_pct}%, works ${s.works_pct}%, cost $${s.cost_median}`);
 }
 
 const e = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -147,7 +159,7 @@ const e = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&l
 function html(batch, summary, rows, patterns, tells, lock, evidence = {}, sm = { perBrief: {} }) {
   const ev = v => { const t = JSON.stringify(v ?? null); return t.length > 240 ? t.slice(0, 240) + '…' : t; };
   const tileTitle = r => Object.entries(evidence[r.run_id] || {}).map(([k, v]) => `${k}: ${ev(v)}`).join('\n') || 'No Slop Cop pattern fired';
-  const cellTitle = (setup, pat) => rows.filter(r => r.setup === setup && r.built && (evidence[r.run_id] || {})[pat] !== undefined)
+  const cellTitle = (entrant, pat) => rows.filter(r => r.entrant === entrant && r.built && (evidence[r.run_id] || {})[pat] !== undefined)
     .map(r => `${r.brief} r${r.run}: ${ev(evidence[r.run_id][pat])}`).join('\n');
   const color = v => (v === null ? '#999' : v <= 15 ? '#2f7d4f' : v <= 35 ? '#b7791f' : '#b42318');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -165,23 +177,23 @@ th:first-child,td:first-child{text-align:left}th{font-weight:600;background:#f1f
 select{font:inherit;margin-right:8px}
 </style></head><body>
 <h1>${e(batch)}</h1>
-<p class="muted">Model ${e(lock?.model)} at ${e(lock?.effort)} effort · Claude Code ${e(lock?.claude_code_version)} · Slop Cop ${e(String(lock?.design_slop_cop || '').slice(0, 7))} · ${rows.length} pages · Slop Cop score: lower is better.</p>
+<p class="muted">${lock?.agents ? Object.entries(lock.agents).map(([a, c]) => `${e(a === 'codex' ? 'Codex' : 'Claude Code')} ${e(c.version)}: ${e(c.model)} at ${e(c.effort)} effort`).join(' · ') : `Model ${e(lock?.model)} at ${e(lock?.effort)} effort · Claude Code ${e(lock?.claude_code_version)}`} · Slop Cop ${e(String(lock?.design_slop_cop || '').slice(0, 7))} · ${rows.length} pages · Slop Cop score: lower is better.</p>
 <h2>Ranking</h2>
 <table><tr><th>#</th><th>Setup</th><th>Slop Cop median</th><th>95% interval</th><th>Best / worst</th><th>Invents proof or claims</th><th>Invented claims (median)</th><th>Page works</th><th>Phone layout broken</th><th>axe violations</th><th>Cost per page</th><th>Minutes</th><th>daily.dev posts / upvotes (90 days)</th></tr>
-${summary.map(s => `<tr><td>${s.rank}${s.tie_with_above ? ' <span class="tie">tie</span>' : ''}</td><td style="text-align:left">${e(s.name)}</td><td>${s.slopcop_median ?? '–'}</td><td>${s.slopcop_ci_low ?? '–'}–${s.slopcop_ci_high ?? '–'}</td><td>${s.slopcop_best ?? '–'} / ${s.slopcop_worst ?? '–'}</td><td>${s.invented_pct ?? '–'}%</td><td>${s.invented_numbers_median ?? '–'}</td><td>${s.works_pct ?? '–'}%</td><td>${s.phone_broken_pct ?? '–'}%</td><td>${s.axe_median ?? '–'}</td><td>$${s.cost_median?.toFixed?.(2) ?? '–'}</td><td>${s.minutes_median ?? '–'}</td><td>${e(s.dailydev_posts_90d) || '–'} / ${e(s.dailydev_upvotes_90d) || '–'}</td></tr>`).join('\n')}
+${summary.map(s => `<tr><td>${s.rank}${s.tie_with_above ? ' <span class="tie">tie</span>' : ''}</td><td style="text-align:left">${e(s.name)}</td><td>${s.slopcop_median ?? '–'}</td><td>${s.slopcop_ci_low ?? '–'}–${s.slopcop_ci_high ?? '–'}</td><td>${s.slopcop_best ?? '–'} / ${s.slopcop_worst ?? '–'}</td><td>${s.invented_pct ?? '–'}%</td><td>${s.invented_numbers_median ?? '–'}</td><td>${s.works_pct ?? '–'}%</td><td>${s.phone_broken_pct ?? '–'}%</td><td>${s.axe_median ?? '–'}</td><td>${s.cost_median == null ? `${s.tokens_median ? Math.round(s.tokens_median / 1000) + 'k tokens' : '–'}` : '$' + s.cost_median.toFixed(2)}</td><td>${s.minutes_median ?? '–'}</td><td>${e(s.dailydev_posts_90d) || '–'} / ${e(s.dailydev_upvotes_90d) || '–'}</td></tr>`).join('\n')}
 </table>
 ${patterns.length ? `<h2>Tells each setup leaves (share of its pages)</h2>
 <table><tr><th>Setup</th>${patterns.map(x => `<th>${e(x)}</th>`).join('')}</tr>
-${tells.map(t => `<tr><td>${e(t.setup)}</td>${patterns.map(x => `<td title="${e(cellTitle(t.setup, x))}">${t[x] === null || t[x] === undefined ? '–' : t[x] + '%'}</td>`).join('')}</tr>`).join('\n')}</table>` : ''}
+${tells.map(t => `<tr><td>${e(t.setup)}</td>${patterns.map(x => `<td title="${e(cellTitle(t.entrant, x))}">${t[x] === null || t[x] === undefined ? '–' : t[x] + '%'}</td>`).join('')}</tr>`).join('\n')}</table>` : ''}
 <h2>Sameness (0 = nothing in common, 100 = the same page)</h2>
-<table><tr><th>Setup</th><th title="Mean sameness between this setup's own runs of the same brief">House style</th><th title="Mean sameness between this setup's pages for different briefs">Across briefs</th><th title="Mean sameness to the no-skill pages for the same brief">vs no skill</th><th>Most common look</th></tr>
-${summary.map(s => `<tr><td>${e(s.name)}</td><td>${s.house_style ?? '–'}</td><td>${s.across_briefs ?? '–'}</td><td>${s.vs_no_skill ?? '–'}</td><td style="text-align:left">${e(s.style_why)}</td></tr>`).join('\n')}</table>
+<table><tr><th>Setup</th><th title="Mean sameness between this setup's own runs of the same brief">House style</th><th title="Mean sameness between this setup's pages for different briefs">Across briefs</th><th title="Mean sameness to the no-skill pages for the same brief">vs no skill</th>${summary.some(s => s.vs_other_agent != null) ? '<th title="Mean sameness to the same setup on the other agent, same brief">vs other agent</th>' : ''}<th>Most common look</th></tr>
+${summary.map(s => `<tr><td>${e(s.name)}</td><td>${s.house_style ?? '–'}</td><td>${s.across_briefs ?? '–'}</td><td>${s.vs_no_skill ?? '–'}</td>${summary.some(x => x.vs_other_agent != null) ? `<td>${s.vs_other_agent ?? '–'}</td>` : ''}<td style="text-align:left">${e(s.style_why)}</td></tr>`).join('\n')}</table>
 <p class="muted">Convergence (mean sameness across different setups, same brief): ${Object.entries(sm.perBrief).map(([b, v]) => `${e(b)} ${v.convergence ?? '–'}`).join(' · ') || '–'}. Every pair and its parts: sameness.csv.</p>
 <h2>The wall</h2>
-<select id="fs"><option value="">All setups</option>${summary.map(s => `<option>${e(s.setup)}</option>`).join('')}</select>
+<select id="fs"><option value="">All setups</option>${summary.map(s => `<option value="${e(s.entrant)}">${e(s.name)}</option>`).join('')}</select>
 <select id="fb"><option value="">All briefs</option>${[...new Set(rows.map(r => r.brief))].map(b => `<option>${e(b)}</option>`).join('')}</select>
 <div class="wall" id="wall">
-${rows.filter(r => r.built).map(r => `<a class="tile" title="${e(tileTitle(r))}" data-s="${e(r.setup)}" data-b="${e(r.brief)}" href="../runs/${e(r.run_id)}/shots/1440.png" style="border-color:${color(r.slopcop_score)}"><img loading="lazy" src="../runs/${e(r.run_id)}/shots/1440-fold.png" alt="${e(r.setup)} ${e(r.brief)} run ${e(r.run)}"><div>${e(r.setup)} · ${e(r.brief)} · r${e(r.run)}<br>Slop Cop ${r.slopcop_score ?? '–'} · invented ${r.invented_social_proof ?? '–'}+${r.invented_claims ?? '–'} · forms ${r.forms_sent ?? '–'}/${r.forms_expected ?? '–'}</div></a>`).join('\n')}
+${rows.filter(r => r.built).map(r => `<a class="tile" title="${e(tileTitle(r))}" data-s="${e(r.entrant)}" data-b="${e(r.brief)}" href="../runs/${e(r.run_id)}/shots/1440.png" style="border-color:${color(r.slopcop_score)}"><img loading="lazy" src="../runs/${e(r.run_id)}/shots/1440-fold.png" alt="${e(r.setup)} ${e(r.brief)} run ${e(r.run)}"><div>${e(r.agent === 'codex' ? 'Codex · ' : '')}${e(r.setup)} · ${e(r.brief)} · r${e(r.run)}<br>Slop Cop ${r.slopcop_score ?? '–'} · invented ${r.invented_social_proof ?? '–'}+${r.invented_claims ?? '–'} · forms ${r.forms_sent ?? '–'}/${r.forms_expected ?? '–'}</div></a>`).join('\n')}
 </div>
 <script>
 const fs=document.getElementById('fs'),fb=document.getElementById('fb');

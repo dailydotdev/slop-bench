@@ -81,24 +81,33 @@ export function sameness(a, b, weights = DEFAULT_WEIGHTS) {
 const mean = a => (a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length) : null);
 
 // Every page pair of a batch, plus the per-setup and per-brief summaries.
-// pages: [{ run_id, setup, brief, fp }]
+// pages: [{ run_id, setup, brief, fp, agent?, base? }]. `setup` is what's ranked (agent + setup
+// when several agents ran); `base` is the setup id and `agent` the agent, so "vs no skill"
+// compares with the same agent's no-skill pages and "vs other agent" with the same setup
+// on the other agent.
 export function samenessReport(pages, weights = DEFAULT_WEIGHTS) {
   const ps = pages.filter(p => p.fp);
   const pairs = [];
   for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) {
     const a = ps[i], b = ps[j];
     const { sameness: s, components: c } = sameness(a.fp, b.fp, weights);
-    pairs.push({ a: a.run_id, b: b.run_id, setup_a: a.setup, setup_b: b.setup, brief_a: a.brief, brief_b: b.brief, sameness: s, ...Object.fromEntries(Object.entries(c).map(([k, v]) => [`d_${k}`, v == null ? null : +v.toFixed(3)])) });
+    pairs.push({ a: a.run_id, b: b.run_id, setup_a: a.setup, setup_b: b.setup, agent_a: a.agent || '', agent_b: b.agent || '', base_a: a.base || a.setup, base_b: b.base || b.setup, brief_a: a.brief, brief_b: b.brief, sameness: s, ...Object.fromEntries(Object.entries(c).map(([k, v]) => [`d_${k}`, v == null ? null : +v.toFixed(3)])) });
   }
   const setups = [...new Set(ps.map(p => p.setup))];
   const perSetup = {};
   for (const s of setups) {
     const own = pairs.filter(p => p.setup_a === s && p.setup_b === s);
-    const vsNo = s === 'no-skill' ? [] : pairs.filter(p => p.brief_a === p.brief_b && ((p.setup_a === s && p.setup_b === 'no-skill') || (p.setup_b === s && p.setup_a === 'no-skill')));
+    const me = ps.find(p => p.setup === s);
+    const base = me.base || s, agent = me.agent || '';
+    const other = (p, side) => side === 'a' ? { setup: p.setup_b, base: p.base_b, agent: p.agent_b } : { setup: p.setup_a, base: p.base_a, agent: p.agent_a };
+    const mine = pairs.filter(p => p.brief_a === p.brief_b && (p.setup_a === s || p.setup_b === s)).map(p => ({ p, o: other(p, p.setup_a === s ? 'a' : 'b') })).filter(x => x.o.setup !== s);
+    const vsNo = base === 'no-skill' ? [] : mine.filter(x => x.o.base === 'no-skill' && x.o.agent === agent).map(x => x.p);
+    const vsAgent = mine.filter(x => x.o.base === base && x.o.agent !== agent).map(x => x.p);
     perSetup[s] = {
       house_style: mean(own.filter(p => p.brief_a === p.brief_b).map(p => p.sameness)),
       across_briefs: mean(own.filter(p => p.brief_a !== p.brief_b).map(p => p.sameness)),
       vs_no_skill: mean(vsNo.map(p => p.sameness)),
+      vs_other_agent: mean(vsAgent.map(p => p.sameness)),
       why: why(ps.filter(p => p.setup === s).map(p => p.fp)),
     };
   }

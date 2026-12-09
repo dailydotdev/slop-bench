@@ -10,6 +10,10 @@
 #   source        repo whose HEAD commit is recorded in the batch lock file
 #   status        pilot | ready | verify   (verify = install or script not confirmed yet)
 #   script_review who signed off on the script (Ido reviews every one before a paid run)
+#   codex         how the setup runs on Codex (bench.yaml agents). Keys: same (nothing Claude-specific),
+#                 install / verify / files / script (replace the Claude Code ones), files_rename
+#                 (e.g. CLAUDE.md -> AGENTS.md), replace (text swaps in each turn, e.g. "/x " -> "$x "),
+#                 or unavailable: <reason>. No codex block = no Codex path.
 #
 # Rules that hold for every setup (README "Fairness"):
 #   same model, effort, Claude Code version, brief, task text and default follow-up answer;
@@ -30,6 +34,8 @@ setups:
       - say: "{{TASK}}"
     status: pilot
     script_review: Ido, 2026-12-09
+    codex:
+      same: true
 
   - id: one-line-prompt
     name: One-line prompt (@luinlee)
@@ -44,6 +50,9 @@ setups:
       - say: "{{TASK}}"
     status: pilot
     script_review: Ido, 2026-12-09
+    codex:
+      # The post's own instruction: the line goes in AGENTS.md, which Codex reads.
+      files_rename: { CLAUDE.md: AGENTS.md }
 
   # ---------- pilot skills ----------
   - id: hallmark
@@ -64,6 +73,13 @@ setups:
           - "Go ahead with what you recommend and finish the page."
     status: pilot
     script_review: Ido, 2026-12-09
+    codex:
+      # skills CLI with --agent codex puts SKILL.md in ~/.agents/skills, where Codex reads it.
+      install:
+        - npx -y skills@1.10.1 add nutlope/hallmark -g --agent codex -y
+        - npm i -g puppeteer-core
+      verify: test -f "$HOME/.agents/skills/hallmark/SKILL.md"
+      replace: { "/hallmark ": "$hallmark " }
 
   - id: impeccable
     name: Impeccable
@@ -89,6 +105,12 @@ setups:
           - "Go ahead with what you recommend and finish the page."
     status: pilot
     script_review: Ido, 2026-12-09
+    codex:
+      # Installs the skill to ~/.agents/skills and its design hook to ~/.codex/hooks.json.
+      install:
+        - npx -y impeccable@4.13.2 install -y --providers=codex --scope=global
+      verify: test -f "$HOME/.agents/skills/impeccable/SKILL.md"
+      replace: { "/impeccable ": "$impeccable " }
 
   # ---------- full run (install commands from the brief's tool inventory) ----------
   - id: taste-skill
@@ -103,6 +125,11 @@ setups:
       # the skills CLI installs the same SKILL.md without the plugin namespace).
       - say: "/design-taste-frontend {{TASK}}"
     status: verify
+    codex:
+      install:
+        - npx -y skills@1.10.1 add Leonxlnx/taste-skill -g --agent codex -y
+      verify: test -f "$HOME/.agents/skills/design-taste-frontend/SKILL.md"
+      replace: { "/design-taste-frontend ": "$design-taste-frontend " }
 
   - id: frontend-design
     name: Anthropic frontend-design
@@ -114,6 +141,11 @@ setups:
     script:
       - say: "/frontend-design {{TASK}}"
     status: verify
+    codex:
+      install:
+        - npx -y skills@1.10.1 add https://github.com/anthropics/claude-plugins-official --skill frontend-design -g --agent codex -y
+      verify: test -f "$HOME/.agents/skills/frontend-design/SKILL.md"
+      replace: { "/frontend-design ": "$frontend-design " }
 
   - id: ui-ux-pro-max
     name: UI UX Pro Max
@@ -130,6 +162,12 @@ setups:
       # we name it, as for every setup.
       - say: "Use the ui-ux-pro-max skill. {{TASK}}"
     status: verify
+    codex:
+      # README: uipro init --ai codex (installs to ~/.agents/skills/ui-ux-pro-max).
+      install:
+        - npm i -g ui-ux-pro-max-cli
+        - uipro init --ai codex --global
+      verify: test -f "$HOME/.agents/skills/ui-ux-pro-max/SKILL.md"
 
   - id: emil-kowalski
     name: Emil Kowalski's skills
@@ -143,6 +181,11 @@ setups:
       # narrow (animate, gestures, review-animations...). ask-emil routes, but the main one fits a new page.
       - say: "/emil-design-eng {{TASK}}"
     status: verify
+    codex:
+      install:
+        - npx -y skills@1.10.1 add emilkowalski/skills -g --agent codex -y
+      verify: test -f "$HOME/.agents/skills/emil-design-eng/SKILL.md"
+      replace: { "/emil-design-eng ": "$emil-design-eng " }
 
   - id: unslop-heydamir
     name: unslop (heydamir)
@@ -160,6 +203,14 @@ setups:
         answers:
           - "Go ahead with what you recommend and finish the page."
     status: verify
+    codex:
+      # README for Codex: "$skill-installer install .../skills/unslop", which needs a model turn.
+      # Codex can also install the repo's marketplace directly; same SKILL.md, no model call.
+      install:
+        - codex plugin marketplace add heydamir/unslop
+        - codex plugin add unslop@heydamir
+      verify: codex plugin list 2>/dev/null | grep -q "unslop@heydamir.*installed"
+      replace: { "/unslop ": "$unslop " }
 
   - id: unslop-ui
     name: Unslop UI playbook
@@ -171,6 +222,8 @@ setups:
     script:
       - say: "{{TASK}}"
     status: verify
+    codex:
+      unavailable: ccplaybooks installs Claude Code playbooks only (CLAUDE.md or .claude/skills); no Codex path in its README.
 
   - id: frontend-design-deslop
     name: frontend-design-deslop (samber)
@@ -182,6 +235,11 @@ setups:
     script:
       - say: "/frontend-design-deslop {{TASK}}"
     status: verify
+    codex:
+      install:
+        - npx -y skills@1.10.1 add https://github.com/samber/cc-skills --skill frontend-design-deslop -g --agent codex -y
+      verify: test -d "$HOME/.agents/skills/frontend-design-deslop"
+      replace: { "/frontend-design-deslop ": "$frontend-design-deslop " }
 
   - id: refero
     name: Refero skill
@@ -194,6 +252,11 @@ setups:
     script:
       - say: "/refero-design {{TASK}}"
     status: verify
+    codex:
+      install:
+        - npx -y skills@1.10.1 add https://github.com/referodesign/refero_skill --skill refero-design -g --agent codex -y
+      verify: test -d "$HOME/.agents/skills/refero-design"
+      replace: { "/refero-design ": "$refero-design " }
 
   - id: tastemaker
     name: tastemaker
@@ -205,6 +268,11 @@ setups:
     script:
       - say: "/tastemaker {{TASK}}"
     status: verify
+    codex:
+      install:
+        - npx -y skills@1.10.1 add https://github.com/codeswithroh/tastemaker --skill tastemaker -g --agent codex -y
+      verify: test -d "$HOME/.agents/skills/tastemaker"
+      replace: { "/tastemaker ": "$tastemaker " }
 
   - id: ux-skill
     name: ux-skill (Laith0003)
@@ -227,6 +295,20 @@ setups:
         answers:
           - "Go ahead with what you recommend and finish the page."
     status: verify
+    codex:
+      # README "17-IDE installer": with AGENTS.md present, `uxskill init` writes the Codex
+      # artifact (an AGENTS.md header that routes to the engine: ux discover, recommend,
+      # design-md, lint). The slash commands are Claude Code only, so one turn with the task;
+      # the discovery questions get the same fixed answer.
+      install:
+        - pip3 install --user --break-system-packages uxskill
+        - touch AGENTS.md && uxskill init
+      verify: grep -q "ux-skill" AGENTS.md && command -v uxskill
+      script:
+        - say: "{{TASK}}"
+          answers:
+            - "Everything is in BRIEF.md. Use it as the brief; there's nothing more."
+            - "Go ahead with what you recommend and finish the page."
 
   - id: ui-skills
     name: ui-skills (ibelick)
@@ -242,6 +324,11 @@ setups:
     script:
       - say: "/ui-skills-root {{TASK}}"
     status: verify
+    codex:
+      install:
+        - npx -y skills@1.10.1 add ibelick/skills -g --agent codex -y
+      verify: test -f "$HOME/.agents/skills/ui-skills-root/SKILL.md"
+      replace: { "/ui-skills-root ": "$ui-skills-root " }
 
   - id: anti-ui-slop
     name: anti-ui-slop (UIZZE)
@@ -253,6 +340,11 @@ setups:
     script:
       - say: "/anti-ui-slop {{TASK}}"
     status: verify
+    codex:
+      install:
+        - npx -y skills@1.10.1 add https://github.com/github/awesome-copilot --skill anti-ui-slop -g --agent codex -y
+      verify: test -d "$HOME/.agents/skills/anti-ui-slop"
+      replace: { "/anti-ui-slop ": "$anti-ui-slop " }
 
   - id: huashu-design
     name: huashu-design
@@ -269,6 +361,10 @@ setups:
         answers:
           - "Everything I have is in BRIEF.md. Go ahead with what you recommend and finish the page."
     status: verify
+    codex:
+      install:
+        - npx -y skills@1.10.1 add alchaincyf/huashu-design -g --agent codex -y
+      verify: test -d "$HOME/.agents/skills/huashu-design/references"
 
   - id: awesome-design-md
     name: Borrowed brand DESIGN.md (Linear, from awesome-design-md)
@@ -284,6 +380,8 @@ setups:
     script:
       - say: "Follow DESIGN.md for the visual design. {{TASK}}"
     status: verify
+    codex:
+      same: true
 
   - id: google-design-md
     name: Google DESIGN.md spec (write, lint, build)
@@ -303,6 +401,8 @@ setups:
           - "Go with what you recommend."
       - say: "Follow DESIGN.md for the visual design. {{TASK}}"
     status: verify
+    codex:
+      same: true
 
   - id: modern-web-guidance
     name: Google Modern Web Guidance
@@ -322,6 +422,13 @@ setups:
     script:
       - say: "Use the modern-web-guidance skill. {{TASK}}"
     status: verify
+    codex:
+      # README, OpenAI Codex: codex plugin marketplace add + codex plugin add. Baseline line goes in AGENTS.md.
+      install:
+        - codex plugin marketplace add GoogleChrome/modern-web-guidance
+        - codex plugin add modern-web-guidance@googlechrome
+      verify: codex plugin list 2>/dev/null | grep -q "modern-web-guidance@googlechrome.*installed"
+      files_rename: { CLAUDE.md: AGENTS.md }
 
   # ---------- candidates (not in the 20 yet) ----------
   - id: extract-taste
@@ -334,3 +441,5 @@ setups:
     script:
       - say: "{{TASK}}"
     status: candidate
+    codex:
+      unavailable: candidate, out of v1

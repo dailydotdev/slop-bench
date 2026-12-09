@@ -4,12 +4,12 @@
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { p } from '../lib/config.mjs';
+import { p, parseRunId } from '../lib/config.mjs';
 
 export function tally(batch, files) {
   if (!batch || !files?.length) throw new Error('usage: tally --batch NAME --votes a.json,b.json');
   const key = JSON.parse(readFileSync(p('results', batch, 'vote-key.json'), 'utf8'));
-  const setupOf = anon => key[anon]?.split('__')[0];
+  const setupOf = anon => { if (!key[anon]) return undefined; const r = parseRunId(key[anon]); return `${r.agent}__${r.setup}`; }; // agent + setup
   const votes = files.flatMap(f => JSON.parse(readFileSync(f, 'utf8')));
   const wins = {}; const games = {};
   const add = (a, b, w) => { wins[a] ||= {}; wins[a][b] = (wins[a][b] || 0) + w; games[a] = (games[a] || 0) + w; };
