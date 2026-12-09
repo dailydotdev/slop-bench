@@ -70,7 +70,8 @@ function sh(cmd, { cwd = workDir, timeoutMs, logFile }) {
 // whether the skill changed between batches.
 // Lock and registry files record when something was installed; drop those times so the
 // same install hashes the same every run (the monitor compares it with the install check).
-const TIME_KEY = /(?:^|_)(?:at|time|date|timestamp)$|At$|Time$|Date$|Updated$|Modified$/i;
+// commit ids too: an upstream repo commit moves the lock while the skill files stay identical (the files themselves are hashed)
+const TIME_KEY = /(?:^|_)(?:at|time|date|timestamp|commit|sha|revision)$|At$|Time$|Date$|Updated$|Modified$|Commit$|Sha$|Hash$/i;
 // Files that only record when something ran (backups, sweep markers): not part of the install.
 const VOLATILE = /\/\.claude\/backups\/|\.last_inuse_sweep$|\.claude\.json\.backup/;
 function stableBytes(p) {
