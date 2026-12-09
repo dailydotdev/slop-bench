@@ -182,6 +182,7 @@ function codexResult(events, exit) {
       const cached = u.cached_input_tokens || 0;
       out.usage.input_tokens += Math.max(0, (u.input_tokens || 0) - cached); // like Claude: input excludes cache reads
       out.usage.cache_read_tokens += cached;
+      out.usage.cache_write_tokens += u.cache_write_input_tokens || 0;
       out.usage.output_tokens += u.output_tokens || 0;
       out.usage.reasoning_tokens += u.reasoning_output_tokens || 0;
     } else if (ev.type === 'turn.failed') failed = ev.error?.message || 'turn failed';
