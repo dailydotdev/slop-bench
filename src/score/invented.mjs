@@ -6,7 +6,7 @@
 // A number the page derived from brief data (an average, a "3 min ago") is flagged
 // as "not in brief"; the report counts those separately from social proof.
 // Sample UI (ticket ids like #41, clock times like 03:12) is skipped. Of the rest, a
-// "claim" is a number that sells: a %, multiplier, k/m/+ count, money, or a number next
+// "claim" is a number that sells: a %, multiplier, "+" count, money, or a number next
 // to words like users, teams, faster, saved. Only claims count as invented in the report.
 
 const CLAIM_WORDS = /^\s*(?:\+|%)?\s*(?:[a-z-]+\s){0,2}?(users?|customers?|teams?|companies|developers?|devs|engineers?|builders?|founders?|orgs?|organizations?|stars?|downloads?|installs?|signups?|reviews?|ratings?|countries|faster|quicker|cheaper|fewer|less|more|times|hours? saved|saved|uptime|prs?|pull requests?|merged|shipped|deploys?|commits?|repos(?:itories)?|tickets? closed|bugs? fixed|lines of code)\b/i;
@@ -84,7 +84,7 @@ export async function inventedCheck(page, factsText) {
     seen.add(key);
     const ctx = result.text.slice(Math.max(0, m.index - 50), m.index + raw.length + 50).replace(/\s+/g, ' ').trim();
     const prev = result.text.slice(Math.max(0, m.index - 25), m.index);
-    const claim = /[%xkmb+$€£]/i.test(key) || CLAIM_WORDS.test(after) || CLAIM_BEFORE.test(prev);
+    const claim = /[%x+$€£]/i.test(key) || CLAIM_WORDS.test(after) || CLAIM_BEFORE.test(prev);
     unknown.push({ value: key, claim, context: ctx });
   }
   const claims = unknown.filter(u => u.claim);
