@@ -41,7 +41,7 @@ export function buildReport(batch, { bench, setups, briefs }) {
   const runsDir = join(base, 'runs');
   const rows = [];
   const evidence = {}; // run_id -> { pattern: Slop Cop evidence }, for tooltips only (not in the CSVs)
-  for (const id of readdirSync(runsDir).sort()) {
+  for (const id of readdirSync(runsDir).filter(d => !d.startsWith('.')).sort()) {
     const [setup, brief, r] = id.split('__');
     const d = readJSON(join(runsDir, id, 'out', 'driver.json')) || {};
     const s = readJSON(join(runsDir, id, 'score.json')) || {};

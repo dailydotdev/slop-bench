@@ -14,7 +14,7 @@
 import { mkdirSync, existsSync, readFileSync, writeFileSync, cpSync, rmSync, chmodSync, readdirSync } from 'node:fs';
 import { join, basename } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { loadBench, loadSetups, loadBriefs, select, taskText, p } from './lib/config.mjs';
+import { loadBench, loadSetups, loadBriefs, loadRunBrief, select, taskText, p } from './lib/config.mjs';
 import { runInSandbox, authEnv } from './lib/sandbox.mjs';
 
 const argv = process.argv.slice(2);
@@ -108,7 +108,7 @@ function jobFor(cell, agent, extra = {}) {
     max_followups: bench.max_followups,
     timeouts: bench.timeouts,
     caps: bench.caps,
-    mock: agent === 'mock' ? { fixtures: readdirSync(p('fixtures', 'mock-pages')).sort().map(d => p('fixtures', 'mock-pages', d)) } : undefined,
+    mock: agent === 'mock' ? { fixtures: readdirSync(p('fixtures', 'mock-pages')).filter(d => !d.startsWith('.')).sort().map(d => p('fixtures', 'mock-pages', d)) } : undefined,
     ...extra,
   };
 }
@@ -119,6 +119,12 @@ function prepareWork(runDir, brief) {
   mkdirSync(work, { recursive: true });
   writeFileSync(join(work, 'BRIEF.md'), brief.body.trim() + '\n');
   for (const a of brief.assets) cpSync(a.abs, join(work, basename(a.rel)));
+  // Snapshot of the exact brief (front matter + data files) for scoring. It sits outside
+  // work/, so the agent can't change it and later edits to briefs/ don't touch old runs.
+  const snap = join(runDir, 'brief');
+  mkdirSync(snap, { recursive: true });
+  writeFileSync(join(snap, `${brief.id}.md`), brief.raw);
+  for (const a of brief.assets) { mkdirSync(join(snap, a.rel, '..'), { recursive: true }); cpSync(a.abs, join(snap, a.rel)); }
   mkdirSync(join(runDir, 'out'), { recursive: true });
   // The container user may not be our uid (Linux hosts); let it write.
   for (const d of [runDir, work, join(runDir, 'out')]) chmodSync(d, 0o777);
@@ -198,13 +204,13 @@ async function score() {
   const { scoreRun } = await import('./score/index.mjs');
   const exe = process.env.BENCH_CHROME;
   const browser = await chromium.launch(exe ? { executablePath: exe } : {});
-  const dirs = readdirSync(join(batchDir(batch), 'runs')).sort();
+  const dirs = readdirSync(join(batchDir(batch), 'runs')).filter(d => !d.startsWith('.')).sort();
   const force = !!opt('force');
   for (const id of dirs) {
     const runDir = runDirOf(batch, id);
     if (!force && existsSync(join(runDir, 'score.json'))) continue;
     const briefId = id.split('__')[1];
-    const brief = allBriefs.find(b => b.id === briefId);
+    const brief = loadRunBrief(runDir, allBriefs.find(b => b.id === briefId));
     const s = await scoreRun({ runDir, brief, browser, bench }).catch(e => ({ error: String(e.stack || e) }));
     if (s.error) writeFileSync(join(runDir, 'score.json'), JSON.stringify(s, null, 2));
     console.log(`${id}: ${s.built === false ? 'no page' : s.error ? 'ERROR ' + s.error.split('\n')[0] : `slopcop ${s.slopcop?.score ?? '?'} · axe ${s.axe?.violations ?? '?'} · invented ${s.invented?.social_proof_flags ?? '?'}+${s.invented?.invented_claims ?? '?'} · forms ${s.forms?.sent ?? '?'}/${s.forms?.expected ?? '?'}`}`);

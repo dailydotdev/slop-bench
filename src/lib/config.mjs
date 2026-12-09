@@ -25,18 +25,37 @@ export function loadSetups() {
 
 // A brief is Markdown with YAML front matter. Its facts (every number in it and in its
 // assets) are what the invented-content check compares the page against.
+export function parseBrief(raw, dir, file) {
+  const m = raw.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/);
+  if (!m) throw new Error(`brief ${file}: missing front matter`);
+  const meta = YAML.parse(m[1]);
+  const assets = (meta.assets || []).map(a => ({ rel: a, abs: join(dir, a) }));
+  for (const a of assets) if (!existsSync(a.abs)) throw new Error(`brief ${file}: asset ${a.rel} not found`);
+  const factsText = [m[2], ...assets.map(a => readFileSync(a.abs, 'utf8'))].join('\n');
+  return { ...meta, file: join(dir, file), body: m[2], raw, assets, factsText };
+}
+
 export function loadBriefs() {
   const dir = p('briefs');
-  return readdirSync(dir).filter(f => f.endsWith('.md')).sort().map(f => {
-    const raw = readFileSync(join(dir, f), 'utf8');
-    const m = raw.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/);
-    if (!m) throw new Error(`brief ${f}: missing front matter`);
-    const meta = YAML.parse(m[1]);
-    const assets = (meta.assets || []).map(a => ({ rel: a, abs: join(dir, a) }));
-    for (const a of assets) if (!existsSync(a.abs)) throw new Error(`brief ${f}: asset ${a.rel} not found`);
-    const factsText = [m[2], ...assets.map(a => readFileSync(a.abs, 'utf8'))].join('\n');
-    return { ...meta, file: join(dir, f), body: m[2], raw, assets, factsText };
-  });
+  return readdirSync(dir).filter(f => f.endsWith('.md')).sort().map(f => parseBrief(readFileSync(join(dir, f), 'utf8'), dir, f));
+}
+
+// The brief a run was actually built from, so a later edit to briefs/ can't change an old
+// run's score. Order: the snapshot taken when the run was prepared (<run>/brief/, outside
+// the agent's folder); for runs made before snapshots existed, the run's own work/BRIEF.md
+// and data files with the current front matter; the current brief only if neither exists.
+export function loadRunBrief(runDir, current) {
+  const snap = join(runDir, 'brief');
+  const snapFile = current ? `${current.id}.md` : null;
+  if (snapFile && existsSync(join(snap, snapFile))) return { ...parseBrief(readFileSync(join(snap, snapFile), 'utf8'), snap, snapFile), source: 'snapshot' };
+  const work = join(runDir, 'work');
+  if (current && existsSync(join(work, 'BRIEF.md'))) {
+    const body = readFileSync(join(work, 'BRIEF.md'), 'utf8');
+    const assets = current.assets.map(a => { const w = join(work, a.rel.split('/').pop()); return existsSync(w) ? { rel: a.rel, abs: w } : a; });
+    const factsText = [body, ...assets.map(a => readFileSync(a.abs, 'utf8'))].join('\n');
+    return { ...current, body, assets, factsText, source: 'run-copy' };
+  }
+  return current && { ...current, source: 'current' };
 }
 
 export function select(all, ids, what) {

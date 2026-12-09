@@ -38,7 +38,7 @@ export async function scoreRun({ runDir, brief, browser, bench }) {
   const server = await serveSite(site, extra);
   const shotsDir = join(runDir, 'shots');
   mkdirSync(shotsDir, { recursive: true });
-  const score = { built: true, url_note: 'served locally from work/site', shots: {}, layout: {}, console_errors: 0 };
+  const score = { built: true, url_note: 'served locally from work/site', brief_source: brief.source || 'current', shots: {}, layout: {}, console_errors: 0 };
 
   try {
     // 1. screenshots at each width + layout sanity (horizontal overflow = broken phone layout)

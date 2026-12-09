@@ -11,7 +11,7 @@ import { p } from '../lib/config.mjs';
 export function buildVote(batch, { pairs = 300 } = {}) {
   if (!batch) throw new Error('--batch NAME is required');
   const base = p('results', batch);
-  const runs = readdirSync(join(base, 'runs')).filter(id => existsSync(join(base, 'runs', id, 'shots', '1440.png')));
+  const runs = readdirSync(join(base, 'runs')).filter(id => !id.startsWith('.') && existsSync(join(base, 'runs', id, 'shots', '1440.png')));
   const anon = id => createHash('sha256').update(batch + ':' + id).digest('hex').slice(0, 10);
   const out = join(base, 'vote');
   mkdirSync(join(out, 'img'), { recursive: true });
