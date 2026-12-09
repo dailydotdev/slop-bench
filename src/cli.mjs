@@ -91,6 +91,12 @@ function lock(batch, setups, agents) {
     const old = readJSON(f);
     // A batch started before Codex existed, or with fewer agents: add the new ones.
     const add = agents.filter(a => !old.agents?.[a]);
+    // Limit changes (e.g. longer timeouts before production) are kept with their time.
+    if (JSON.stringify(old.timeouts || null) !== JSON.stringify(bench.timeouts)) {
+      old.timeouts_changes = [...(old.timeouts_changes || []), { at: new Date().toISOString(), from: old.timeouts || null, to: bench.timeouts }];
+      old.timeouts = bench.timeouts;
+      writeAtomic(f, JSON.stringify(old, null, 2));
+    }
     if (add.length) { old.agents = { ...(old.agents || { 'claude-code': { model: old.model, effort: old.effort, version: old.claude_code_version } }) }; for (const a of add) old.agents[a] = agentLock(a); writeAtomic(f, JSON.stringify(old, null, 2)); }
     return old;
   }
@@ -112,6 +118,7 @@ function lock(batch, setups, agents) {
     model: cc.model, effort: cc.effort, claude_code_version: cc.version,
     runner_image: image, design_slop_cop: slopcop,
     source_heads: heads, task: taskText(),
+    timeouts: bench.timeouts,
   };
   mkdirSync(batchDir(batch), { recursive: true });
   writeAtomic(f, JSON.stringify(data, null, 2));

@@ -73,6 +73,8 @@ export function checkPage({ runDir, driver: d, score: s, ctx }) {
   if (!built) add('broken', 'not_built', `status ${d.status}${s && s.built === false ? ', no site/index.html' : ''}`);
   const skill = skillName(ctx.setupDef || {}, ctx.agent);
   if (skill && !skillLoaded(text, skill)) add('broken', 'skill_not_loaded', `the transcript never reads or invokes the ${skill} skill`);
+  const cutOff = d.status === 'timed_out' || (d.turns || []).some(t => t.timed_out);
+  if (cutOff) add('warn', 'cut_off', `stopped by the time limit${d.status === 'timed_out' ? ' (page limit)' : ' (turn limit)'}; scored on what it had built`);
   if ((d.followups_used || 0) > 0) add('warn', 'followups', `${d.followups_used} follow-up${d.followups_used > 1 ? 's' : ''} needed to get a page`);
   const missing = missingLines(text);
   if (missing.length) add('warn', 'missing_in_transcript', missing.join(' | '));

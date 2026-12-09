@@ -62,6 +62,7 @@ export function buildReport(batch, { bench, setups, briefs }) {
       agent_minutes: +((d.totals?.agent_ms || 0) / 60000).toFixed(2),
       wall_minutes: +((d.wall_ms || 0) / 60000).toFixed(2),
       turns: d.turns?.length || 0,
+      cut_off: d.status === 'timed_out' || (d.turns || []).some(t => t.timed_out),
       followups: d.followups_used || 0,
       model_turns: d.totals?.model_turns || 0,
       input_tokens: d.totals?.input_tokens || 0,
@@ -116,6 +117,7 @@ export function buildReport(batch, { bench, setups, briefs }) {
       works_pct: pct(built.filter(r => r.works).length, built.length),
       axe_median: median(built.map(r => r.axe_violations).filter(v => v !== null)),
       phone_broken_pct: pct(built.filter(r => r.phone_overflow).length, built.length),
+      cut_off_pct: pct(rs.filter(r => r.cut_off).length, rs.length),
       generated_images_pct: pct(built.filter(r => r.generated_images > 0).length, built.length),
       cost_median: costs.length ? median(costs) : null,
       cost_total: costs.length ? +rs.reduce((a, r) => a + (r.cost_usd || 0) + r.earlier_attempts_cost_usd, 0).toFixed(2) : null, // incl. redone attempts
@@ -183,8 +185,8 @@ select{font:inherit;margin-right:8px}
 <h1>${e(batch)}</h1>
 <p class="muted">${lock?.agents ? Object.entries(lock.agents).map(([a, c]) => `${e(a === 'codex' ? 'Codex' : 'Claude Code')} ${e(c.version)}: ${e(c.model)} at ${e(c.effort)} effort`).join(' · ') : `Model ${e(lock?.model)} at ${e(lock?.effort)} effort · Claude Code ${e(lock?.claude_code_version)}`} · Slop Cop ${e(String(lock?.design_slop_cop || '').slice(0, 7))} · ${rows.length} pages · Slop Cop score: lower is better.</p>
 <h2>Ranking</h2>
-<table><tr><th>#</th><th>Setup</th><th>Slop Cop median</th><th>95% interval</th><th>Best / worst</th><th>Invents proof or claims</th><th>Invented claims (median)</th><th>Page works</th><th>Phone layout broken</th><th>axe violations</th><th title="Pages with images from the agent's built-in image generator (Codex has one; Claude Code has none). Both agents run as shipped.">Generated images</th><th>Cost per page</th><th>Minutes</th><th>daily.dev posts / upvotes (90 days)</th></tr>
-${summary.map(s => `<tr><td>${s.rank}${s.tie_with_above ? ' <span class="tie">tie</span>' : ''}</td><td style="text-align:left">${e(s.name)}</td><td>${s.slopcop_median ?? '–'}</td><td>${s.slopcop_ci_low ?? '–'}–${s.slopcop_ci_high ?? '–'}</td><td>${s.slopcop_best ?? '–'} / ${s.slopcop_worst ?? '–'}</td><td>${s.invented_pct ?? '–'}%</td><td>${s.invented_numbers_median ?? '–'}</td><td>${s.works_pct ?? '–'}%</td><td>${s.phone_broken_pct ?? '–'}%</td><td>${s.axe_median ?? '–'}</td><td>${s.generated_images_pct ?? '–'}%</td><td>${s.cost_median == null ? `${s.tokens_median ? Math.round(s.tokens_median / 1000) + 'k tokens' : '–'}` : '$' + s.cost_median.toFixed(2)}</td><td>${s.minutes_median ?? '–'}</td><td>${e(s.dailydev_posts_90d) || '–'} / ${e(s.dailydev_upvotes_90d) || '–'}</td></tr>`).join('\n')}
+<table><tr><th>#</th><th>Setup</th><th>Slop Cop median</th><th>95% interval</th><th>Best / worst</th><th>Invents proof or claims</th><th>Invented claims (median)</th><th>Page works</th><th>Phone layout broken</th><th>axe violations</th><th title="Pages with images from the agent's built-in image generator (Codex has one; Claude Code has none). Both agents run as shipped.">Generated images</th><th>Cost per page</th><th>Minutes</th><th title="Pages stopped by the time limit (90 min a turn, 120 a page); scored on what they had built">Cut off</th><th>daily.dev posts / upvotes (90 days)</th></tr>
+${summary.map(s => `<tr><td>${s.rank}${s.tie_with_above ? ' <span class="tie">tie</span>' : ''}</td><td style="text-align:left">${e(s.name)}</td><td>${s.slopcop_median ?? '–'}</td><td>${s.slopcop_ci_low ?? '–'}–${s.slopcop_ci_high ?? '–'}</td><td>${s.slopcop_best ?? '–'} / ${s.slopcop_worst ?? '–'}</td><td>${s.invented_pct ?? '–'}%</td><td>${s.invented_numbers_median ?? '–'}</td><td>${s.works_pct ?? '–'}%</td><td>${s.phone_broken_pct ?? '–'}%</td><td>${s.axe_median ?? '–'}</td><td>${s.generated_images_pct ?? '–'}%</td><td>${s.cost_median == null ? `${s.tokens_median ? Math.round(s.tokens_median / 1000) + 'k tokens' : '–'}` : '$' + s.cost_median.toFixed(2)}</td><td>${s.minutes_median ?? '–'}</td><td>${s.cut_off_pct ?? '–'}%</td><td>${e(s.dailydev_posts_90d) || '–'} / ${e(s.dailydev_upvotes_90d) || '–'}</td></tr>`).join('\n')}
 </table>
 ${patterns.length ? `<h2>Tells each setup leaves (share of its pages)</h2>
 <table><tr><th>Setup</th>${patterns.map(x => `<th>${e(x)}</th>`).join('')}</tr>

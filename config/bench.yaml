@@ -27,8 +27,9 @@ runs_per_cell: 5                # each setup x brief is built this many times
 
 timeouts:
   install_minutes: 10
-  turn_minutes: 60              # one agent turn (`claude -p` / `codex exec`)
-  run_minutes: 90               # all turns of one page
+  turn_minutes: 90              # one agent turn (`claude -p` / `codex exec`); was 60 in smoke-1
+  run_minutes: 120              # all turns of one page; was 90 in smoke-1 (Dec 9: setups run as shipped,
+                                # taste-skill took 58 min on Claude, so 60 would cut pages off)
 
 # Costs are what Claude Code reports. On a subscription that is the API-equivalent
 # price, not money spent; the report labels it that way.
