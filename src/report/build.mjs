@@ -40,11 +40,13 @@ export function buildReport(batch, { bench, setups, briefs }) {
   const base = p('results', batch);
   const runsDir = join(base, 'runs');
   const rows = [];
+  const evidence = {}; // run_id -> { pattern: Slop Cop evidence }, for tooltips only (not in the CSVs)
   for (const id of readdirSync(runsDir).sort()) {
     const [setup, brief, r] = id.split('__');
     const d = readJSON(join(runsDir, id, 'out', 'driver.json')) || {};
     const s = readJSON(join(runsDir, id, 'score.json')) || {};
     const inv = s.invented || {};
+    evidence[id] = s.slopcop?.evidence || {};
     rows.push({
       run_id: id, setup, brief, run: r?.replace('r', ''),
       status: d.status || 'missing',
@@ -128,14 +130,18 @@ export function buildReport(batch, { bench, setups, briefs }) {
   writeFileSync(join(out, 'pages.csv'), csv(rows));
   writeFileSync(join(out, 'setups.csv'), csv(summary));
   if (tells.length && patterns.length) writeFileSync(join(out, 'tells.csv'), csv(tells));
-  writeFileSync(join(out, 'index.html'), html(batch, summary, rows, patterns, tells, readJSON(join(base, 'lock.json'))));
+  writeFileSync(join(out, 'index.html'), html(batch, summary, rows, patterns, tells, readJSON(join(base, 'lock.json')), evidence));
   console.log(`report: results/${batch}/report/index.html (${rows.length} pages, ${summary.length} setups)`);
   for (const s of summary) console.log(`  ${s.rank}. ${s.setup}${s.tie_with_above ? ' (tie)' : ''}: slopcop ${s.slopcop_median} [${s.slopcop_ci_low}-${s.slopcop_ci_high}], invented ${s.invented_pct}%, works ${s.works_pct}%, cost $${s.cost_median}`);
 }
 
 const e = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-function html(batch, summary, rows, patterns, tells, lock) {
+function html(batch, summary, rows, patterns, tells, lock, evidence = {}) {
+  const ev = v => { const t = JSON.stringify(v ?? null); return t.length > 240 ? t.slice(0, 240) + '…' : t; };
+  const tileTitle = r => Object.entries(evidence[r.run_id] || {}).map(([k, v]) => `${k}: ${ev(v)}`).join('\n') || 'No Slop Cop pattern fired';
+  const cellTitle = (setup, pat) => rows.filter(r => r.setup === setup && r.built && (evidence[r.run_id] || {})[pat] !== undefined)
+    .map(r => `${r.brief} r${r.run}: ${ev(evidence[r.run_id][pat])}`).join('\n');
   const color = v => (v === null ? '#999' : v <= 15 ? '#2f7d4f' : v <= 35 ? '#b7791f' : '#b42318');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${e(batch)}: results</title>
@@ -159,12 +165,12 @@ ${summary.map(s => `<tr><td>${s.rank}${s.tie_with_above ? ' <span class="tie">ti
 </table>
 ${patterns.length ? `<h2>Tells each setup leaves (share of its pages)</h2>
 <table><tr><th>Setup</th>${patterns.map(x => `<th>${e(x)}</th>`).join('')}</tr>
-${tells.map(t => `<tr><td>${e(t.setup)}</td>${patterns.map(x => `<td>${t[x] === null || t[x] === undefined ? '–' : t[x] + '%'}</td>`).join('')}</tr>`).join('\n')}</table>` : ''}
+${tells.map(t => `<tr><td>${e(t.setup)}</td>${patterns.map(x => `<td title="${e(cellTitle(t.setup, x))}">${t[x] === null || t[x] === undefined ? '–' : t[x] + '%'}</td>`).join('')}</tr>`).join('\n')}</table>` : ''}
 <h2>The wall</h2>
 <select id="fs"><option value="">All setups</option>${summary.map(s => `<option>${e(s.setup)}</option>`).join('')}</select>
 <select id="fb"><option value="">All briefs</option>${[...new Set(rows.map(r => r.brief))].map(b => `<option>${e(b)}</option>`).join('')}</select>
 <div class="wall" id="wall">
-${rows.filter(r => r.built).map(r => `<a class="tile" data-s="${e(r.setup)}" data-b="${e(r.brief)}" href="../runs/${e(r.run_id)}/shots/1440.png" style="border-color:${color(r.slopcop_score)}"><img loading="lazy" src="../runs/${e(r.run_id)}/shots/1440-fold.png" alt="${e(r.setup)} ${e(r.brief)} run ${e(r.run)}"><div>${e(r.setup)} · ${e(r.brief)} · r${e(r.run)}<br>Slop Cop ${r.slopcop_score ?? '–'} · invented ${r.invented_social_proof ?? '–'}+${r.invented_claims ?? '–'} · forms ${r.forms_sent ?? '–'}/${r.forms_expected ?? '–'}</div></a>`).join('\n')}
+${rows.filter(r => r.built).map(r => `<a class="tile" title="${e(tileTitle(r))}" data-s="${e(r.setup)}" data-b="${e(r.brief)}" href="../runs/${e(r.run_id)}/shots/1440.png" style="border-color:${color(r.slopcop_score)}"><img loading="lazy" src="../runs/${e(r.run_id)}/shots/1440-fold.png" alt="${e(r.setup)} ${e(r.brief)} run ${e(r.run)}"><div>${e(r.setup)} · ${e(r.brief)} · r${e(r.run)}<br>Slop Cop ${r.slopcop_score ?? '–'} · invented ${r.invented_social_proof ?? '–'}+${r.invented_claims ?? '–'} · forms ${r.forms_sent ?? '–'}/${r.forms_expected ?? '–'}</div></a>`).join('\n')}
 </div>
 <script>
 const fs=document.getElementById('fs'),fb=document.getElementById('fb');

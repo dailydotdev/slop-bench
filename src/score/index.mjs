@@ -70,6 +70,8 @@ export async function scoreRun({ runDir, brief, browser, bench }) {
     score.slopcop = r.error ? { error: r.error } : {
       score: r.score, tier: r.tierLabel || r.tier, flagged: r.patternsFlagged, total: r.patternsTotal,
       patterns: (r.patterns || []).filter(x => x.triggered).map(x => x.id),
+      // Why each pattern fired, as Slop Cop reports it, so a person can audit a tell.
+      evidence: Object.fromEntries((r.patterns || []).filter(x => x.triggered).map(x => [x.id, x.evidence ?? null])),
     };
 
     // 3. axe-core accessibility + 4. invented content, at desktop width
