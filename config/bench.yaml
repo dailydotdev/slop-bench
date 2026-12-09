@@ -45,6 +45,10 @@ max_followups: 2
 # minutes one page is retried; once it goes through, the queue resumes by itself.
 # 0 (or `run --no-wait`) = stop instead, and resume later with the same command.
 limit_wait_minutes: 15
+# Outages (5xx, overloaded, dropped stream): the agent pauses the same way and retries
+# after 2, 4, 8, then every 15 minutes. A failed login (auth_failed) pauses that agent
+# until you log in again; with CODEX_AUTH_FILE a new `codex login` is picked up by itself.
+transient_wait_minutes: 2
 
 concurrency: 2
 

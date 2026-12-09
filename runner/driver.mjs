@@ -98,7 +98,9 @@ function asksQuestion(text) {
 
 // Login problems (expired/revoked token): no retry helps until someone logs in again.
 const AUTH_TEXT = /\b(401|403)\b|unauthori[sz]ed|forbidden|refresh token|sign in again|log ?in again|not logged in|invalid api key|authentication/i;
-const isLimitText = t => /usage limit|usage_limit|rate.?limit|limit reached|hit your limit|resets? at|too many requests|\b429\b|quota|try again (in|at)|overloaded/i.test(String(t || ''));
+// Outages and dropped connections: the service will come back; the page is redone.
+const TRANSIENT_TEXT = /\b5\d\d\b|service unavailable|internal server error|bad gateway|gateway time-?out|overloaded|stream disconnected|connection (?:reset|closed|refused)|econnreset|etimedout|error sending request|network error|server_error|temporarily unavailable/i;
+const isLimitText = t => /usage limit|usage_limit|rate.?limit|limit reached|hit your limit|resets? at|too many requests|\b429\b|quota|try again (in|at)/i.test(String(t || ''));
 
 // ---------- agents ----------
 // Every agent turn returns the same shape:
@@ -137,7 +139,9 @@ function claudeResult(last) {
   return {
     is_error: !!last.is_error,
     limit: !!last.is_error && (last.api_error_status === 429 || isLimitText(last.result || last.error)),
-    api_error: !last.is_error ? null : (last.api_error_status === 401 || last.api_error_status === 403 || (!last.api_error_status && AUTH_TEXT.test(String(last.result || '')))) ? 'auth'
+    api_error: !last.is_error ? null
+      : (last.api_error_status >= 500 || (!last.api_error_status && TRANSIENT_TEXT.test(String(last.result || '')) && !isLimitText(last.result))) ? 'transient'
+      : (last.api_error_status === 401 || last.api_error_status === 403 || (!last.api_error_status && AUTH_TEXT.test(String(last.result || '')))) ? 'auth'
       : (last.terminal_reason === 'api_error' || last.api_error_status) ? `${last.api_error_status || ''} ${last.api_error_type || ''}`.trim() || 'api_error' : null,
     subtype: last.subtype || null,
     session_id: last.session_id || null,
@@ -197,7 +201,7 @@ function codexResult(events, exit) {
     out.is_error = true;
     out.error_text = failed || lastError || `codex exited ${exit}`;
     out.limit = isLimitText(out.error_text);
-    out.api_error = AUTH_TEXT.test(out.error_text) ? 'auth' : /unexpected status \d+/i.test(out.error_text) ? out.error_text.match(/unexpected status (\d+)/i)[1] : null;
+    out.api_error = AUTH_TEXT.test(out.error_text) ? 'auth' : !out.limit && TRANSIENT_TEXT.test(out.error_text) ? 'transient' : /unexpected status \d+/i.test(out.error_text) ? out.error_text.match(/unexpected status (\d+)/i)[1] : null;
   }
   return out;
 }
@@ -216,15 +220,21 @@ async function codexTurn(message, sessionId, n) {
 
 // Mock agent for dry runs: no model calls. It writes what the real CLI would print and
 // parses it with the real parser. It "asks" on turns that have scripted answers (to
-// exercise the reply path), otherwise copies a prepared page. job.mock.fake_limit makes
-// its first turn report a usage limit instead.
+// exercise the reply path), otherwise copies a prepared page. job.mock.fake ('limit',
+// 'transient' or 'auth') makes its first turn fail that way instead.
 async function mockTurn(message, sessionId, n, step) {
   const fixtures = job.mock.fixtures;
   const pick = fixtures[parseInt(createHash('md5').update(job.run_id).digest('hex').slice(0, 6), 16) % fixtures.length];
   const codex = job.agent_kind === 'codex';
   const sid = sessionId || (codex ? `0000mock-${createHash('md5').update(job.run_id).digest('hex').slice(0, 8)}` : `mock-${job.run_id}`);
-  let text, limit = false;
-  if (job.mock.fake_limit) { limit = true; text = codex ? "You've hit your usage limit. Upgrade to Pro or try again in 2 hours 14 minutes." : "You've hit your limit · resets 7pm (Europe/Berlin)"; }
+  let text, limit = false, status = 0;
+  const fake = job.mock.fake || (job.mock.fake_limit && 'limit');
+  const FAKE = {
+    limit: [429, "You've hit your usage limit. Upgrade to Pro or try again in 2 hours 14 minutes.", "You've hit your limit · resets 7pm (Europe/Berlin)"],
+    transient: [529, 'stream disconnected before completion: error sending request for url (https://chatgpt.com/backend-api/codex/responses)', 'API Error: 529 Overloaded'],
+    auth: [401, 'Your access token could not be refreshed because your refresh token was revoked. Please log out and sign in again.', 'Invalid API key · Please run /login'],
+  };
+  if (fake) { limit = true; status = FAKE[fake][0]; text = codex ? FAKE[fake][1] : FAKE[fake][2]; }
   else if (step?.answers?.length && !sessionId) text = 'Before I start: who is this for, and what tone should it have?';
   else {
     if (message.includes(' init') && !message.includes('BRIEF')) writeFileSync(join(workDir, 'PRODUCT.md'), '# Product\n(mock)\n');
@@ -237,7 +247,7 @@ async function mockTurn(message, sessionId, n, step) {
                  : [{ type: 'item.completed', item: { id: 'item_0', type: 'command_execution', command: 'cp', exit_code: 0 } },
                     { type: 'item.completed', item: { id: 'item_1', type: 'agent_message', text } },
                     { type: 'turn.completed', usage: { input_tokens: 1200, cached_input_tokens: 800, output_tokens: 90, reasoning_output_tokens: 40 } }])]
-    : [{ type: 'result', is_error: limit, ...(limit ? { api_error_status: 429, subtype: 'error_during_execution' } : {}), session_id: sid, result: text, total_cost_usd: 0, num_turns: 3, duration_ms: 10, usage: { input_tokens: 0, output_tokens: 0 } }];
+    : [{ type: 'result', is_error: limit, ...(limit ? { api_error_status: status, subtype: 'error_during_execution' } : {}), session_id: sid, result: text, total_cost_usd: 0, num_turns: 3, duration_ms: 10, usage: { input_tokens: 0, output_tokens: 0 } }];
   writeFileSync(join(outDir, `turn-${n}.jsonl`), lines.map(l => JSON.stringify(l)).join('\n') + '\n');
   const res = codex ? codexResult(lines, limit ? 1 : 0) : claudeResult(lines[0]);
   return { exit: limit ? 1 : 0, res };
@@ -283,6 +293,24 @@ function authFailed(res) {
   record.auth_error = String(res.error_text || res.result || '').slice(0, 300);
   save();
   return 77;
+}
+
+function transient(res) {
+  record.status = 'transient';
+  record.transient = { at: new Date().toISOString(), message: String(res.error_text || res.result || '').slice(0, 500) };
+  save();
+  return 76;
+}
+
+// Why a turn ends the page early, if it does: a usage limit, a login failure, an outage
+// (all redone on resume, never counted as failed) or another API error (agent_error).
+function stopFor(res) {
+  if (res.limit) return limited(res);
+  if (!res.is_error) return null;
+  if (res.api_error === 'auth') return authFailed(res);
+  if (res.api_error === 'transient') return transient(res);
+  if (res.api_error) { record.status = 'agent_error'; save(); return 0; }
+  return null;
 }
 
 function limited(res) {
@@ -371,16 +399,12 @@ async function main() {
   for (const step of job.setup.script) {
     if (!budgetLeft() || !timeLeft()) break;
     let { res } = await turn(fill(step.say), sessionId, step);
-    if (res.limit) return limited(res);
-    if (res.is_error && res.api_error === 'auth') return authFailed(res);
-    if (res.is_error && res.api_error) { record.status = 'agent_error'; save(); return 0; }
+    { const stop = stopFor(res); if (stop !== null) return stop; }
     sessionId = res.session_id || sessionId;
     const answers = [...(step.answers || [])];
     while (answers.length && asksQuestion(res.result) && budgetLeft() && timeLeft()) {
       ({ res } = await turn(fill(answers.shift()), sessionId, null));
-      if (res.limit) return limited(res);
-      if (res.is_error && res.api_error === 'auth') return authFailed(res);
-    if (res.is_error && res.api_error) { record.status = 'agent_error'; save(); return 0; }
+      { const stop = stopFor(res); if (stop !== null) return stop; }
       sessionId = res.session_id || sessionId;
     }
   }
@@ -392,9 +416,7 @@ async function main() {
     if (!asksQuestion(lastText) && followupsUsed > 0) break;
     followupsUsed++;
     const { res } = await turn(job.followup.trim(), sessionId, null);
-    if (res.limit) return limited(res);
-    if (res.is_error && res.api_error === 'auth') return authFailed(res);
-    if (res.is_error && res.api_error) { record.status = 'agent_error'; save(); return 0; }
+    { const stop = stopFor(res); if (stop !== null) return stop; }
   }
 
   record.followups_used = followupsUsed;

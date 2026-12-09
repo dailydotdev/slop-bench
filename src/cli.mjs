@@ -13,7 +13,7 @@
 // with the same arguments resumes: built pages are kept, limited/interrupted ones redone.
 // Common: --isolation docker|local  --concurrency N  --runs N
 
-import { mkdirSync, existsSync, readFileSync, writeFileSync, cpSync, rmSync, chmodSync, readdirSync, renameSync } from 'node:fs';
+import { mkdirSync, existsSync, readFileSync, writeFileSync, cpSync, rmSync, chmodSync, readdirSync, renameSync, statSync } from 'node:fs';
 import { join, basename } from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { hostname } from 'node:os';
@@ -187,7 +187,7 @@ async function installCheck() {
 
 // ---------- run ----------
 // Statuses that mean "not finished": the page is redone from scratch on the next run.
-const REDO = ['limited', 'interrupted', 'harness_error', 'started', 'auth_failed'];
+const REDO = ['limited', 'transient', 'auth_failed', 'interrupted', 'harness_error', 'started'];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // One run at a time per batch. A lock whose process is gone (crash, kill -9) is taken over.
@@ -234,19 +234,36 @@ function setAside(base, runDir, runId) {
 }
 const attemptsCost = a => a.reduce((s, x) => s + (x.cost_usd || 0), 0);
 
-// A ChatGPT-plan Codex login refreshes itself when it's about 8 days old. A refresh inside
-// one container rotates the refresh token and revokes the copy every other container holds
-// (seen in e2e-codex-1). So a batch starts only with a login refreshed in the last 7 days:
-// run `codex login` on the Mac first.
-function codexLoginCheck() {
+// A ChatGPT-plan Codex login refreshes itself when it's about 8 days old, and a refresh (or
+// a new `codex login` on the Mac) revokes the copy other containers hold. So:
+//   - CODEX_AUTH_FILE=~/.codex/auth.json: the login is re-read for every Codex page, so a
+//     mid-batch `codex login` is picked up, and a Codex queue paused on a failed login
+//     resumes by itself when a newer login appears in that file;
+//   - a batch starts only with a login refreshed in the last 7 days.
+function codexAuthText() {
+  const f = process.env.CODEX_AUTH_FILE;
+  if (f) { try { return readFileSync(f, 'utf8'); } catch { return null; } }
   const b64 = process.env.CODEX_AUTH_JSON;
-  if (!b64) return; // API key
-  let j;
-  try { j = JSON.parse(Buffer.from(b64, 'base64').toString('utf8')); } catch { throw new Error('CODEX_AUTH_JSON is not base64 of ~/.codex/auth.json'); }
-  const age = (Date.now() - Date.parse(j.last_refresh || 0)) / 86_400_000;
-  if (!(age < 7)) throw new Error(`the Codex login was last refreshed ${Number.isFinite(age) ? age.toFixed(1) + ' days' : 'at an unknown time'} ago. Run \`codex login\` on the Mac, then export CODEX_AUTH_JSON again.`);
-  console.log(`Codex login refreshed ${age.toFixed(1)} days ago: containers won't refresh it for ${(8 - age).toFixed(1)} days.`);
+  return b64 ? Buffer.from(b64, 'base64').toString('utf8') : null;
 }
+const codexAuthStamp = () => { const f = process.env.CODEX_AUTH_FILE; try { return f ? statSync(f).mtimeMs : 0; } catch { return 0; } };
+function codexLoginCheck() {
+  const raw = codexAuthText();
+  if (!raw) return; // API key
+  let j;
+  try { j = JSON.parse(raw); } catch { throw new Error('the Codex login is not readable JSON (CODEX_AUTH_FILE or base64 CODEX_AUTH_JSON)'); }
+  const age = (Date.now() - Date.parse(j.last_refresh || 0)) / 86_400_000;
+  if (!(age < 7)) throw new Error(`the Codex login was last refreshed ${Number.isFinite(age) ? age.toFixed(1) + ' days' : 'at an unknown time'} ago. Run \`codex login\` on the Mac first.`);
+  console.log(`Codex login refreshed ${age.toFixed(1)} days ago${process.env.CODEX_AUTH_FILE ? ', re-read for every page' : ''}.`);
+}
+
+// Why an agent's queue is paused: a usage limit, an outage, or a failed login.
+const PAUSE = {
+  75: { kind: 'limit', status: 'limited', title: 'usage limit' },
+  76: { kind: 'transient', status: 'transient', title: 'outage or dropped connection' },
+  77: { kind: 'auth', status: 'auth_failed', title: 'login failed' },
+};
+const pauseFor = d => Object.values(PAUSE).find(x => x.status === d.status);
 
 async function run() {
   const batch = opt('batch');
@@ -254,11 +271,13 @@ async function run() {
   const mode = opt('mock') || opt('agent') === 'mock' ? 'mock' : 'real';
   const isolation = opt('isolation') || bench.isolation;
   const { agents, setups, cells, skipped } = matrix();
-  const noWait = !!opt('no-wait') || !(Number(opt('limit-wait') ?? bench.limit_wait_minutes) > 0);
-  const waitMs = Number(opt('limit-wait') ?? bench.limit_wait_minutes) * 60_000;
+  const limitWait = Number(opt('limit-wait') ?? bench.limit_wait_minutes);
+  const noWait = !!opt('no-wait') || !(limitWait > 0);
+  const waitMs = kind => kind === 'limit' ? limitWait * 60_000 : null;
+  const transientBase = Number(opt('transient-wait') ?? bench.transient_wait_minutes ?? 2) * 60_000;
 
   if (mode === 'real') {
-    for (const a of agents) if (!Object.keys(authEnv(bench, a)).length) throw new Error(`no auth for ${a}: set one of ${bench.agents[a].auth_env.join(', ')}`);
+    for (const a of agents) if (!Object.keys(authEnv(bench, a)).length) throw new Error(`no auth for ${a}: set one of ${bench.agents[a].auth_env.join(', ')}${a === 'codex' ? ' (or CODEX_AUTH_FILE=~/.codex/auth.json)' : ''}`);
     if (!opt('yes')) { plan(); console.log('\nThis spends real usage. Re-run with --yes to start.'); return; }
     if (isolation !== 'docker') throw new Error('real runs must use docker isolation');
     if (agents.includes('codex')) codexLoginCheck();
@@ -272,46 +291,45 @@ async function run() {
   for (const s of skipped) console.log(`(no ${s.agent} path for ${s.setup}: ${s.reason})`);
   console.log(`batch ${batch}: ${cells.length} pages, ${mode === 'mock' ? 'MOCK agents' : agents.map(a => `${a} ${locked.agents[a].model}/${locked.agents[a].effort}`).join(' + ')}, isolation ${isolation}`);
 
-  // Per-agent queues; a limit on one agent never stops the other.
+  // Per-agent queues; a pause on one agent never stops the other.
   let spent = 0;
-  const A = Object.fromEntries(agents.map(a => [a, { queue: [], total: 0, done: 0, inflight: 0, limited: null, authFailed: null, probing: false, polls: 0, started: 0 }]));
+  const A = Object.fromEntries(agents.map(a => [a, { queue: [], total: 0, done: 0, inflight: 0, paused: null, probing: false, polls: 0, started: 0 }]));
   for (const c of cells) {
     const st = A[c.agent];
     st.total++;
-    const runDir = runDirOf(batch, c.run_id);
-    const d = readJSON(join(runDir, 'out', 'driver.json'));
+    const d = readJSON(join(runDirOf(batch, c.run_id), 'out', 'driver.json'));
     spent += attemptsCost(priorAttempts(base, c.run_id));
     if (d && !REDO.includes(d.status)) { spent += d.totals?.cost_usd || 0; st.done++; continue; } // finished pages are kept
     st.queue.push(c);
   }
   for (const a of agents) console.log(`${a}: ${A[a].done} done, ${A[a].queue.length} to build`);
 
-  // Fake limits for testing the limit path: --mock-limit codex:3:1 = codex's 3rd page hits a
-  // limit, then the next 1 probe(s) are still limited, then it clears.
-  const ml = mode === 'mock' && typeof opt('mock-limit') === 'string' ? opt('mock-limit').split(':') : null;
-  const fake = ml ? { agent: ml[0], on: +ml[1] || 1, probes: +(ml[2] ?? 1), fired: false } : null;
+  // Fake failures for testing, no model calls: --mock-fail codex:3:1[:limit|transient|auth]
+  // = codex's 3rd page fails that way, then the next 1 retry fails too, then it clears.
+  // (--mock-limit is the same with kind limit.)
+  const mf = mode === 'mock' ? (opt('mock-fail') || opt('mock-limit')) : null;
+  const fake = typeof mf === 'string' ? (([agent, on, probes, kind]) => ({ agent, on: +on || 1, probes: +(probes ?? 1), kind: kind || 'limit', fired: false }))(mf.split(':')) : null;
 
   const resumeCmd = `cd ${p()} && node src/cli.mjs ${argv.join(' ')}`;
   const writeStatus = (state, note = '') => {
     const lines = [`# Batch ${batch}: ${state}`, '', `Updated ${new Date().toISOString()}`, ''];
     lines.push('| Agent | Done | Left | In flight | State |', '|---|---|---|---|---|');
     for (const a of agents) {
-      const st = A[a];
-      const left = st.total - st.done;
-      const s = st.authFailed ? `stopped: login failed (${st.authFailed.message})` : st.limited ? `usage limit since ${st.limited.at}${st.limited.next ? `; next try ${st.limited.next}` : ''} (tries so far: ${st.polls})` : left ? 'running' : 'finished';
+      const st = A[a], left = st.total - st.done, pz = st.paused;
+      const s = pz ? `paused: ${pz.title} since ${pz.at}${pz.next ? `; next try ${pz.next}` : pz.kind === 'auth' ? (a === 'codex' && process.env.CODEX_AUTH_FILE ? '; resumes when a newer login appears' : '; log in again, then resume') : ''} (tries so far: ${st.polls})` : left ? 'running' : 'finished';
       lines.push(`| ${a} | ${st.done} | ${left} | ${st.inflight} | ${s} |`);
     }
-    for (const a of agents) if (A[a].limited) lines.push('', `**${a} hit a usage limit** at ${A[a].limited.at} on ${A[a].limited.page}: ${A[a].limited.message || '(no message)'}`);
+    for (const a of agents) if (A[a].paused) lines.push('', `**${a}: ${A[a].paused.title}** at ${A[a].paused.at} on ${A[a].paused.page}: ${A[a].paused.message || '(no message)'}`);
     if (note) lines.push('', note);
     lines.push('', `Spend so far (Claude Code, API-equivalent, incl. redone attempts): $${spent.toFixed(2)}`);
-    lines.push('', 'Resume (built pages are kept; limited or interrupted pages are redone from scratch):', '', '```bash',
-      ...(mode === 'real' ? agents.map(a => `# export one of: ${bench.agents[a].auth_env.join(', ')}`) : []), resumeCmd, '```', '');
+    lines.push('', 'Resume (built pages are kept; paused or interrupted pages are redone from scratch):', '', '```bash',
+      ...(mode === 'real' ? agents.map(a => `# ${a}: ${a === 'codex' ? 'CODEX_AUTH_FILE=~/.codex/auth.json, or ' : ''}one of ${bench.agents[a].auth_env.join(', ')}`) : []), resumeCmd, '```', '');
     writeAtomic(join(base, 'STATUS.md'), lines.join('\n'));
   };
 
   // Ctrl-C / kill: stop containers, mark what was in flight as interrupted, keep the batch resumable.
   let stopping = false;
-  const inflight = new Map(); // run_id -> runDir
+  const inflight = new Map();
   const onSignal = sig => {
     if (stopping) { console.log('\nforced exit'); process.exit(130); }
     stopping = true;
@@ -322,18 +340,41 @@ async function run() {
   process.on('SIGTERM', onSignal);
   process.on('SIGHUP', onSignal);
 
+  const pause = (st, c, d, info, probe) => {
+    const now = Date.now();
+    if (probe) st.polls++;
+    const wait = info.kind === 'limit' ? waitMs('limit') : info.kind === 'transient' ? Math.min(15 * 60_000, transientBase * 2 ** st.polls) : null;
+    const first = !st.paused;
+    st.paused = { ...info, at: st.paused?.at || new Date(now).toISOString(), atMs: st.paused?.atMs || now, page: c.run_id,
+      message: String(d.limit?.message || d.transient?.message || d.auth_error || '').slice(0, 300),
+      next: noWait || !wait ? null : new Date(now + wait).toISOString(), nextMs: noWait || !wait ? null : now + wait,
+      authStamp: info.kind === 'auth' ? codexAuthStamp() : null };
+    if (first) {
+      const how = info.kind === 'auth' ? (c.agent === 'codex' && process.env.CODEX_AUTH_FILE && !noWait ? 'It resumes when a newer login appears.' : 'Log in again, then resume.') : noWait ? 'Stopping its queue.' : `Retrying one page in ${Math.round(wait / 60000)} min.`;
+      console.log(`${c.agent}: ${info.title}. ${how} Other agents keep going.`);
+      notify(`Slop bench: ${info.title}`, `${c.agent} paused in ${batch} (${info.title}). ${st.total - st.done} pages left. ${how}`);
+    }
+    writeStatus(`paused (${agents.filter(a => A[a].paused).map(a => `${a}: ${A[a].paused.title}`).join('; ')})`);
+  };
+  const resume = (st, agent, why) => {
+    console.log(`${agent}: ${why}, resuming its queue`);
+    notify('Slop bench: resumed', `${agent} ${why}; ${batch} continues.`);
+    st.paused = null; st.polls = 0;
+    writeStatus('running');
+  };
+
   let wake = () => {};
   const runOne = async (c, { probe = false } = {}) => {
     const st = A[c.agent];
     st.inflight++; st.started++;
     const runDir = runDirOf(batch, c.run_id);
-    if (existsSync(runDir)) setAside(base, runDir, c.run_id); // a limited/interrupted attempt: kept, never mixed in
+    if (existsSync(runDir)) setAside(base, runDir, c.run_id); // an unfinished attempt: kept, never mixed in
     prepareWork(runDir, c.brief);
     const attempts = priorAttempts(base, c.run_id);
     const job = jobFor(c, mode);
     if (fake && fake.agent === c.agent) {
-      if (!fake.fired && st.started === fake.on) { job.mock.fake_limit = true; fake.fired = true; }
-      else if (probe && fake.probes > 0) { job.mock.fake_limit = true; fake.probes--; }
+      if (!fake.fired && st.started === fake.on) { job.mock.fake = fake.kind; fake.fired = true; }
+      else if (probe && fake.probes > 0) { job.mock.fake = fake.kind; fake.probes--; }
     }
     inflight.set(c.run_id, runDir);
     const t0 = Date.now();
@@ -341,43 +382,21 @@ async function run() {
     inflight.delete(c.run_id);
     st.inflight--;
     const f = join(runDir, 'out', 'driver.json');
-    let d = readJSON(f) || { run_id: c.run_id, status: 'harness_error', error: 'no driver.json' };
+    const d = readJSON(f) || { run_id: c.run_id, status: 'harness_error', error: 'no driver.json' };
     if (stopping && (d.status === 'started' || code !== 0)) d.status = 'interrupted';
     d.attempt = attempts.length + 1;
     if (attempts.length) d.attempts = attempts;
     writeAtomic(f, JSON.stringify(d, null, 2));
     spent += d.totals?.cost_usd || 0;
     const cost = d.totals?.cost_usd == null ? `${((d.totals?.input_tokens || 0) + (d.totals?.cache_read_tokens || 0) + (d.totals?.output_tokens || 0)).toLocaleString()} tokens` : `$${d.totals.cost_usd.toFixed(2)}`;
-    console.log(`${c.run_id}: ${d.status}${probe ? ' (limit probe)' : ''}${d.attempt > 1 ? ` (attempt ${d.attempt})` : ''} · ${cost} · ${((Date.now() - t0) / 60000).toFixed(1)} min · ${d.turns?.length || 0} turns`);
+    console.log(`${c.run_id}: ${d.status}${probe ? ' (retry)' : ''}${d.attempt > 1 ? ` (attempt ${d.attempt})` : ''} · ${cost} · ${((Date.now() - t0) / 60000).toFixed(1)} min · ${d.turns?.length || 0} turns`);
 
-    if (d.status === 'auth_failed' || code === 77) {
-      st.queue.unshift(c);
-      if (!st.authFailed) {
-        st.authFailed = { at: new Date().toISOString(), message: String(d.auth_error || '').slice(0, 160) };
-        console.log(`${c.agent}: login failed (${st.authFailed.message}). Stopping its queue; log in again and resume.`);
-        notify('Slop bench: login failed', `${c.agent} login failed in ${batch}. Log in again, then resume.`);
-      }
-      writeStatus('stopped: login failed', `${c.agent} needs a fresh login (${c.agent === 'codex' ? '`codex login`, then export CODEX_AUTH_JSON again' : '`claude setup-token`, update the keychain'}). Then run the resume command.`);
-    } else if (d.status === 'limited' || code === 75) {
-      st.queue.unshift(c); // redo it first once the limit clears
-      if (probe || !st.limited) {
-        const now = new Date();
-        st.limited = { at: st.limited?.at || now.toISOString(), page: c.run_id, message: d.limit?.message, next: noWait ? null : new Date(Date.now() + waitMs).toISOString(), nextMs: Date.now() + waitMs };
-        if (probe) st.polls++;
-        else {
-          console.log(`${c.agent} hit a usage limit. ${noWait ? 'Stopping its queue.' : `Its queue waits; retrying one page every ${waitMs / 60000} min.`} Other agents keep going.`);
-          notify('Slop bench: usage limit', `${c.agent} hit a usage limit in ${batch}. ${st.total - st.done} pages left. ${noWait ? 'Stopped.' : 'Will retry by itself.'}`);
-        }
-        writeStatus('waiting for a usage limit');
-      }
-    } else if (!stopping && !REDO.includes(d.status)) {
+    const info = PAUSE[code] || pauseFor(d);
+    if (!stopping && info) { st.queue.unshift(c); pause(st, c, d, info, probe); }
+    else if (!stopping && !REDO.includes(d.status)) {
       st.done++;
-      if (probe && st.limited) {
-        console.log(`${c.agent}: limit cleared after ${st.polls + 1} tries, resuming its queue`);
-        notify('Slop bench: resumed', `${c.agent} limit cleared, ${batch} continues.`);
-        st.limited = null; st.polls = 0;
-      }
-      writeStatus('running');
+      if (probe && st.paused) resume(st, c.agent, `${st.paused.title} cleared after ${st.polls + 1} tries`);
+      else writeStatus(agents.some(a => A[a].paused) ? 'paused' : 'running');
     } else if (!stopping) st.queue.push(c); // harness error: try again later in this run
     if (bench.caps.total_usd && spent >= bench.caps.total_usd) { console.log('total cap reached, stopping'); stopping = true; }
     wake();
@@ -389,16 +408,20 @@ async function run() {
   writeStatus('running');
   for (;;) {
     if (stopping) break;
-    // start pages while there are free slots
+    // a Codex queue paused on a failed login resumes when a newer login is saved
+    for (const a of agents) {
+      const pz = A[a].paused;
+      if (pz?.kind === 'auth' && !noWait && a === 'codex' && process.env.CODEX_AUTH_FILE && codexAuthStamp() > pz.authStamp) resume(A[a], a, 'a newer Codex login appeared');
+    }
     let started = true;
     while (tasks.size < conc && started) {
       started = false;
       for (let i = 0; i < agents.length; i++) {
         const a = agents[(rr + i) % agents.length], st = A[a];
-        if (!st.queue.length || st.authFailed) continue;
+        if (!st.queue.length) continue;
         let probe = false;
-        if (st.limited) {
-          if (noWait || st.probing || st.inflight || Date.now() < st.limited.nextMs) continue;
+        if (st.paused) {
+          if (noWait || st.paused.kind === 'auth' || st.probing || st.inflight || Date.now() < st.paused.nextMs) continue;
           probe = true; st.probing = true;
         }
         const c = st.queue.shift();
@@ -408,22 +431,22 @@ async function run() {
         break;
       }
     }
-    const waiting = agents.filter(a => A[a].limited && A[a].queue.length);
-    const runnable = agents.filter(a => A[a].queue.length && !A[a].authFailed);
-    if (!tasks.size && (!runnable.length || runnable.every(a => A[a].limited) && noWait)) break;
-    const nextProbe = Math.min(...waiting.map(a => A[a].limited.nextMs).filter(Boolean), Infinity);
-    await Promise.race([new Promise(r => { wake = r; }), sleep(Math.max(1000, Math.min(60_000, nextProbe - Date.now())))]);
+    const left = agents.filter(a => A[a].queue.length);
+    const canWait = a => !noWait && (A[a].paused.kind !== 'auth' || (a === 'codex' && !!process.env.CODEX_AUTH_FILE));
+    if (!tasks.size && (!left.length || left.every(a => A[a].paused && !canWait(a)))) break;
+    const nextProbe = Math.min(...left.map(a => A[a].paused?.nextMs).filter(Boolean), Infinity);
+    const authWatch = left.some(a => A[a].paused?.kind === 'auth') ? 15_000 : 60_000;
+    await Promise.race([new Promise(r => { wake = r; }), sleep(Math.max(1000, Math.min(authWatch, nextProbe - Date.now())))]);
   }
   await Promise.all(tasks);
-  // anything still marked started (killed mid-write) becomes interrupted
   for (const [, runDir] of inflight) { const f = join(runDir, 'out', 'driver.json'); const d = readJSON(f); if (d && d.status === 'started') writeAtomic(f, JSON.stringify({ ...d, status: 'interrupted' }, null, 2)); }
 
   const left = agents.reduce((n, a) => n + A[a].total - A[a].done, 0);
-  const limitedAgents = agents.filter(a => A[a].limited || A[a].authFailed);
+  const pausedAgents = agents.filter(a => A[a].paused);
   if (stopping) { writeStatus('interrupted', 'Stopped by a signal or the total cap. Run the resume command to continue.'); process.exitCode = 130; }
-  else if (limitedAgents.length) {
-    writeStatus(agents.some(a => A[a].authFailed) ? 'stopped: login failed' : 'stopped on a usage limit', `${limitedAgents.join(', ')} stopped (${limitedAgents.map(a => A[a].authFailed ? 'login failed: log in again' : 'usage limit: wait for the reset').join('; ')}). Then run the resume command.`);
-    notify('Slop bench: stopped', `${batch} stopped on a usage limit, ${left} pages left.`);
+  else if (pausedAgents.length) {
+    writeStatus('stopped', `${pausedAgents.map(a => `${a}: ${A[a].paused.title}`).join('; ')}. ${pausedAgents.some(a => A[a].paused.kind === 'auth') ? 'Log in again, then' : 'After the reset or the outage,'} run the resume command.`);
+    notify('Slop bench: stopped', `${batch} stopped (${pausedAgents.map(a => A[a].paused.title).join(', ')}), ${left} pages left.`);
     process.exitCode = 75;
   } else {
     writeStatus(left ? 'finished with pages left' : 'done');

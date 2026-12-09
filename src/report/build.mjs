@@ -47,7 +47,7 @@ export function buildReport(batch, { bench, setups, briefs }) {
     const { agent, setup, brief, run: r } = parseRunId(id);
     const d = readJSON(join(runsDir, id, 'out', 'driver.json')) || {};
     // Unfinished pages (usage limit, interrupted) are redone on resume: not part of the results.
-    if (['limited', 'interrupted', 'harness_error', 'started', 'auth_failed'].includes(d.status)) { pending.push({ run_id: id, status: d.status }); continue; }
+    if (['limited', 'transient', 'auth_failed', 'interrupted', 'harness_error', 'started'].includes(d.status)) { pending.push({ run_id: id, status: d.status }); continue; }
     const entrant = `${agent}__${setup}`;
     const s = readJSON(join(runsDir, id, 'score.json')) || {};
     const inv = s.invented || {};

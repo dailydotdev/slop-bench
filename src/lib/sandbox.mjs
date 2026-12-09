@@ -8,13 +8,18 @@
 // can be found and removed (cleanupOrphans).
 
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { p } from './config.mjs';
 
 export function authEnv(bench, agent) {
   const env = {};
   for (const k of bench.agents?.[agent]?.auth_env || []) if (process.env[k]) env[k] = process.env[k];
+  // CODEX_AUTH_FILE (e.g. ~/.codex/auth.json) is read fresh for every page, so a new
+  // `codex login` on the Mac reaches the next container. The value never hits a command line.
+  if (agent === 'codex' && process.env.CODEX_AUTH_FILE) {
+    try { env.CODEX_AUTH_JSON = readFileSync(process.env.CODEX_AUTH_FILE).toString('base64'); } catch {}
+  }
   return env;
 }
 

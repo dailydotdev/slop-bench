@@ -42,7 +42,7 @@ npm run vendor                             # Design Slop Cop at the pinned commi
 docker build -f docker/Dockerfile -t thousand-page-runner:1 .
 
 export CLAUDE_CODE_OAUTH_TOKEN=...         # `claude setup-token` on the account used for the test
-export CODEX_AUTH_JSON="$(base64 < ~/.codex/auth.json)"   # after `codex login` (ChatGPT plan); or OPENAI_API_KEY
+export CODEX_AUTH_FILE=~/.codex/auth.json   # after `codex login` (ChatGPT plan); re-read for every page. Or CODEX_AUTH_JSON (base64) / OPENAI_API_KEY
 
 node src/cli.mjs plan --pilot              # matrix, scripts not yet reviewed, cost estimate
 node src/cli.mjs install --setups hallmark,impeccable   # install-check in clean containers (free)
@@ -61,6 +61,13 @@ A real run refuses to start without `--yes` and without a login for each agent, 
 `bench.yaml` `agents` holds each agent's model, effort and pinned CLI version: Claude Code (`claude -p`, stream-json) and Codex (`codex exec --json`, resumed with `codex exec resume <thread id>`, `-c model_reasoning_effort=...`, `--dangerously-bypass-approvals-and-sandbox` because the container is the sandbox, `--dangerously-bypass-hook-trust` so hooks a setup installs run as they do in Claude Code). Run ids are `<agent>__<setup>__<brief>__r<k>`. A setup's `codex:` block in `setups.yaml` says how it runs on Codex: the skills CLI with `--agent codex` (skills land in `~/.agents/skills`), `$name` instead of `/name`, AGENTS.md instead of CLAUDE.md, the Codex plugin commands where a README gives them, or `unavailable` with the reason. Each container gets only its own agent's login. A ChatGPT-plan login is passed as `CODEX_AUTH_JSON` and written to `~/.codex/auth.json` inside the container, after the install hash, and never logged.
 
 ### Usage limits, crashes and resuming
+
+Each agent pauses on its own, for one of three reasons. The other agent keeps building.
+- **Usage limit:** one page is retried every `limit_wait_minutes` (15). The queue resumes once that page goes through.
+- **Outage** (5xx, overloaded, a dropped stream): status `transient`. The page is retried after 2, 4, 8, then every 15 minutes (`transient_wait_minutes`).
+- **Failed login** (expired or revoked token): status `auth_failed`. The agent waits for a new login. With `CODEX_AUTH_FILE` it picks up a new `codex login` by itself; otherwise log in again and run the resume command.
+
+None of these counts as a failed page: each one is redone from scratch. A Codex batch only starts with a login refreshed in the last 7 days, so no container refreshes it mid-batch (a refresh, or a new login, revokes the copy the other containers hold).
 
 - A page that hits a usage limit is marked `limited`, is never counted as failed, and is not scored. That agent stops starting pages; the other agent keeps going. `results/<batch>/STATUS.md` says which agent, when, how many pages are done and left, and the resume command, and the Mac shows a notification. Every `limit_wait_minutes` (15) one page is retried; once it goes through, the queue resumes by itself. `--no-wait` stops instead.
 - Running the same `run` command again resumes: built pages are kept; limited, interrupted and harness-error pages are redone from scratch in a fresh container and session. The earlier attempt is moved to `results/<batch>/attempts/<run_id>/aN` and listed in the page's `driver.json` `attempts`, so spend stays honest.
