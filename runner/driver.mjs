@@ -46,6 +46,7 @@ const record = {
 // Atomic: a kill mid-write never leaves a half-written driver.json.
 const save = () => {
   record.wall_ms = Date.now() - started;
+  if (typeof codexAuthRefreshed === 'function' && record.codex_auth === 'chatgpt') record.codex_auth_refreshed = codexAuthRefreshed();
   const f = join(outDir, 'driver.json');
   writeFileSync(f + '.tmp', JSON.stringify(record, null, 2));
   renameSync(f + '.tmp', f);
@@ -95,6 +96,8 @@ function asksQuestion(text) {
   return /\?\s*(\*|_|`|\)|")*\s*$/.test(tail) || /\?\s*\n/.test(tail.slice(-300));
 }
 
+// Login problems (expired/revoked token): no retry helps until someone logs in again.
+const AUTH_TEXT = /\b(401|403)\b|unauthori[sz]ed|forbidden|refresh token|sign in again|log ?in again|not logged in|invalid api key|authentication/i;
 const isLimitText = t => /usage limit|usage_limit|rate.?limit|limit reached|hit your limit|resets? at|too many requests|\b429\b|quota|try again (in|at)|overloaded/i.test(String(t || ''));
 
 // ---------- agents ----------
@@ -134,7 +137,8 @@ function claudeResult(last) {
   return {
     is_error: !!last.is_error,
     limit: !!last.is_error && (last.api_error_status === 429 || isLimitText(last.result || last.error)),
-    api_error: last.is_error && (last.terminal_reason === 'api_error' || last.api_error_status) ? `${last.api_error_status || ''} ${last.api_error_type || ''}`.trim() || 'api_error' : null,
+    api_error: !last.is_error ? null : (last.api_error_status === 401 || last.api_error_status === 403 || (!last.api_error_status && AUTH_TEXT.test(String(last.result || '')))) ? 'auth'
+      : (last.terminal_reason === 'api_error' || last.api_error_status) ? `${last.api_error_status || ''} ${last.api_error_type || ''}`.trim() || 'api_error' : null,
     subtype: last.subtype || null,
     session_id: last.session_id || null,
     result: typeof last.result === 'string' ? last.result : null,
@@ -193,7 +197,7 @@ function codexResult(events, exit) {
     out.is_error = true;
     out.error_text = failed || lastError || `codex exited ${exit}`;
     out.limit = isLimitText(out.error_text);
-    out.api_error = /\b(401|403|unauthorized|forbidden)\b/i.test(out.error_text) ? 'auth' : /unexpected status \d+/i.test(out.error_text) ? out.error_text.match(/unexpected status (\d+)/i)[1] : null;
+    out.api_error = AUTH_TEXT.test(out.error_text) ? 'auth' : /unexpected status \d+/i.test(out.error_text) ? out.error_text.match(/unexpected status (\d+)/i)[1] : null;
   }
   return out;
 }
@@ -273,6 +277,14 @@ async function turn(message, sessionId, step) {
   return { entry, res: { ...res, result: res.result } };
 }
 
+// Not the page's fault: redone on resume after a fresh login (exit 77).
+function authFailed(res) {
+  record.status = 'auth_failed';
+  record.auth_error = String(res.error_text || res.result || '').slice(0, 300);
+  save();
+  return 77;
+}
+
 function limited(res) {
   record.status = 'limited';
   record.limit = { at: new Date().toISOString(), message: String(res.error_text || res.result || res.api_error || '').slice(0, 500) };
@@ -283,6 +295,14 @@ function limited(res) {
 // Codex auth: CODEX_AUTH_JSON (base64 of a ChatGPT-plan ~/.codex/auth.json) is written to
 // ~/.codex/auth.json and dropped from the environment; OPENAI_API_KEY is used as given.
 // Done after the install hash, so the credential is never hashed or logged.
+let authHash = null;
+// Whether Codex refreshed the login inside the container. A refresh rotates the refresh
+// token, which revokes the copy every other container (and the Mac) holds.
+function codexAuthRefreshed() {
+  const f = join(HOME, '.codex', 'auth.json');
+  if (!authHash || !existsSync(f)) return null;
+  return createHash('sha256').update(readFileSync(f)).digest('hex') !== authHash;
+}
 function codexAuth() {
   const b64 = process.env.CODEX_AUTH_JSON;
   delete process.env.CODEX_AUTH_JSON;
@@ -291,6 +311,7 @@ function codexAuth() {
     const f = join(HOME, '.codex', 'auth.json');
     writeFileSync(f, Buffer.from(b64, 'base64'), { mode: 0o600 });
     chmodSync(f, 0o600);
+    authHash = createHash('sha256').update(readFileSync(f)).digest('hex');
     return 'chatgpt';
   }
   return process.env.OPENAI_API_KEY ? 'api_key' : 'none';
@@ -351,13 +372,15 @@ async function main() {
     if (!budgetLeft() || !timeLeft()) break;
     let { res } = await turn(fill(step.say), sessionId, step);
     if (res.limit) return limited(res);
+    if (res.is_error && res.api_error === 'auth') return authFailed(res);
     if (res.is_error && res.api_error) { record.status = 'agent_error'; save(); return 0; }
     sessionId = res.session_id || sessionId;
     const answers = [...(step.answers || [])];
     while (answers.length && asksQuestion(res.result) && budgetLeft() && timeLeft()) {
       ({ res } = await turn(fill(answers.shift()), sessionId, null));
       if (res.limit) return limited(res);
-      if (res.is_error && res.api_error) { record.status = 'agent_error'; save(); return 0; }
+      if (res.is_error && res.api_error === 'auth') return authFailed(res);
+    if (res.is_error && res.api_error) { record.status = 'agent_error'; save(); return 0; }
       sessionId = res.session_id || sessionId;
     }
   }
@@ -370,6 +393,7 @@ async function main() {
     followupsUsed++;
     const { res } = await turn(job.followup.trim(), sessionId, null);
     if (res.limit) return limited(res);
+    if (res.is_error && res.api_error === 'auth') return authFailed(res);
     if (res.is_error && res.api_error) { record.status = 'agent_error'; save(); return 0; }
   }
 

@@ -47,7 +47,7 @@ export function buildReport(batch, { bench, setups, briefs }) {
     const { agent, setup, brief, run: r } = parseRunId(id);
     const d = readJSON(join(runsDir, id, 'out', 'driver.json')) || {};
     // Unfinished pages (usage limit, interrupted) are redone on resume: not part of the results.
-    if (['limited', 'interrupted', 'harness_error', 'started'].includes(d.status)) { pending.push({ run_id: id, status: d.status }); continue; }
+    if (['limited', 'interrupted', 'harness_error', 'started', 'auth_failed'].includes(d.status)) { pending.push({ run_id: id, status: d.status }); continue; }
     const entrant = `${agent}__${setup}`;
     const s = readJSON(join(runsDir, id, 'score.json')) || {};
     const inv = s.invented || {};
@@ -151,7 +151,7 @@ export function buildReport(batch, { bench, setups, briefs }) {
   if (sm.pairs.length) writeFileSync(join(out, 'sameness.csv'), csv(sm.pairs));
   writeFileSync(join(out, 'index.html'), html(batch, summary, rows, patterns, tells, readJSON(join(base, 'lock.json')), evidence, sm));
   console.log(`report: results/${batch}/report/index.html (${rows.length} pages, ${summary.length} setups${pending.length ? `, ${pending.length} unfinished pages left out` : ''})`);
-  for (const s of summary) console.log(`  ${s.rank}. ${s.name}${s.tie_with_above ? ' (tie)' : ''}: slopcop ${s.slopcop_median} [${s.slopcop_ci_low}-${s.slopcop_ci_high}], invented ${s.invented_pct}%, works ${s.works_pct}%, cost $${s.cost_median}`);
+  for (const s of summary) console.log(`  ${s.rank}. ${s.name}${s.tie_with_above ? ' (tie)' : ''}: slopcop ${s.slopcop_median} [${s.slopcop_ci_low}-${s.slopcop_ci_high}], invented ${s.invented_pct}%, works ${s.works_pct}%, ${s.cost_median == null ? `${Math.round((s.tokens_median || 0) / 1000)}k tokens` : `cost $${s.cost_median}`}`);
 }
 
 const e = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));

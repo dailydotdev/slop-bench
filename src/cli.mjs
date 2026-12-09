@@ -187,7 +187,7 @@ async function installCheck() {
 
 // ---------- run ----------
 // Statuses that mean "not finished": the page is redone from scratch on the next run.
-const REDO = ['limited', 'interrupted', 'harness_error', 'started'];
+const REDO = ['limited', 'interrupted', 'harness_error', 'started', 'auth_failed'];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // One run at a time per batch. A lock whose process is gone (crash, kill -9) is taken over.
@@ -234,6 +234,20 @@ function setAside(base, runDir, runId) {
 }
 const attemptsCost = a => a.reduce((s, x) => s + (x.cost_usd || 0), 0);
 
+// A ChatGPT-plan Codex login refreshes itself when it's about 8 days old. A refresh inside
+// one container rotates the refresh token and revokes the copy every other container holds
+// (seen in e2e-codex-1). So a batch starts only with a login refreshed in the last 7 days:
+// run `codex login` on the Mac first.
+function codexLoginCheck() {
+  const b64 = process.env.CODEX_AUTH_JSON;
+  if (!b64) return; // API key
+  let j;
+  try { j = JSON.parse(Buffer.from(b64, 'base64').toString('utf8')); } catch { throw new Error('CODEX_AUTH_JSON is not base64 of ~/.codex/auth.json'); }
+  const age = (Date.now() - Date.parse(j.last_refresh || 0)) / 86_400_000;
+  if (!(age < 7)) throw new Error(`the Codex login was last refreshed ${Number.isFinite(age) ? age.toFixed(1) + ' days' : 'at an unknown time'} ago. Run \`codex login\` on the Mac, then export CODEX_AUTH_JSON again.`);
+  console.log(`Codex login refreshed ${age.toFixed(1)} days ago: containers won't refresh it for ${(8 - age).toFixed(1)} days.`);
+}
+
 async function run() {
   const batch = opt('batch');
   if (!batch) throw new Error('--batch NAME is required');
@@ -247,6 +261,7 @@ async function run() {
     for (const a of agents) if (!Object.keys(authEnv(bench, a)).length) throw new Error(`no auth for ${a}: set one of ${bench.agents[a].auth_env.join(', ')}`);
     if (!opt('yes')) { plan(); console.log('\nThis spends real usage. Re-run with --yes to start.'); return; }
     if (isolation !== 'docker') throw new Error('real runs must use docker isolation');
+    if (agents.includes('codex')) codexLoginCheck();
   }
   const base = batchDir(batch);
   mkdirSync(join(base, 'runs'), { recursive: true });
@@ -259,7 +274,7 @@ async function run() {
 
   // Per-agent queues; a limit on one agent never stops the other.
   let spent = 0;
-  const A = Object.fromEntries(agents.map(a => [a, { queue: [], total: 0, done: 0, inflight: 0, limited: null, probing: false, polls: 0, started: 0 }]));
+  const A = Object.fromEntries(agents.map(a => [a, { queue: [], total: 0, done: 0, inflight: 0, limited: null, authFailed: null, probing: false, polls: 0, started: 0 }]));
   for (const c of cells) {
     const st = A[c.agent];
     st.total++;
@@ -283,7 +298,7 @@ async function run() {
     for (const a of agents) {
       const st = A[a];
       const left = st.total - st.done;
-      const s = st.limited ? `usage limit since ${st.limited.at}${st.limited.next ? `; next try ${st.limited.next}` : ''} (tries so far: ${st.polls})` : left ? 'running' : 'finished';
+      const s = st.authFailed ? `stopped: login failed (${st.authFailed.message})` : st.limited ? `usage limit since ${st.limited.at}${st.limited.next ? `; next try ${st.limited.next}` : ''} (tries so far: ${st.polls})` : left ? 'running' : 'finished';
       lines.push(`| ${a} | ${st.done} | ${left} | ${st.inflight} | ${s} |`);
     }
     for (const a of agents) if (A[a].limited) lines.push('', `**${a} hit a usage limit** at ${A[a].limited.at} on ${A[a].limited.page}: ${A[a].limited.message || '(no message)'}`);
@@ -335,7 +350,15 @@ async function run() {
     const cost = d.totals?.cost_usd == null ? `${((d.totals?.input_tokens || 0) + (d.totals?.cache_read_tokens || 0) + (d.totals?.output_tokens || 0)).toLocaleString()} tokens` : `$${d.totals.cost_usd.toFixed(2)}`;
     console.log(`${c.run_id}: ${d.status}${probe ? ' (limit probe)' : ''}${d.attempt > 1 ? ` (attempt ${d.attempt})` : ''} · ${cost} · ${((Date.now() - t0) / 60000).toFixed(1)} min · ${d.turns?.length || 0} turns`);
 
-    if (d.status === 'limited' || code === 75) {
+    if (d.status === 'auth_failed' || code === 77) {
+      st.queue.unshift(c);
+      if (!st.authFailed) {
+        st.authFailed = { at: new Date().toISOString(), message: String(d.auth_error || '').slice(0, 160) };
+        console.log(`${c.agent}: login failed (${st.authFailed.message}). Stopping its queue; log in again and resume.`);
+        notify('Slop bench: login failed', `${c.agent} login failed in ${batch}. Log in again, then resume.`);
+      }
+      writeStatus('stopped: login failed', `${c.agent} needs a fresh login (${c.agent === 'codex' ? '`codex login`, then export CODEX_AUTH_JSON again' : '`claude setup-token`, update the keychain'}). Then run the resume command.`);
+    } else if (d.status === 'limited' || code === 75) {
       st.queue.unshift(c); // redo it first once the limit clears
       if (probe || !st.limited) {
         const now = new Date();
@@ -372,7 +395,7 @@ async function run() {
       started = false;
       for (let i = 0; i < agents.length; i++) {
         const a = agents[(rr + i) % agents.length], st = A[a];
-        if (!st.queue.length) continue;
+        if (!st.queue.length || st.authFailed) continue;
         let probe = false;
         if (st.limited) {
           if (noWait || st.probing || st.inflight || Date.now() < st.limited.nextMs) continue;
@@ -386,7 +409,8 @@ async function run() {
       }
     }
     const waiting = agents.filter(a => A[a].limited && A[a].queue.length);
-    if (!tasks.size && (!agents.some(a => A[a].queue.length) || waiting.length === agents.filter(a => A[a].queue.length).length && noWait)) break;
+    const runnable = agents.filter(a => A[a].queue.length && !A[a].authFailed);
+    if (!tasks.size && (!runnable.length || runnable.every(a => A[a].limited) && noWait)) break;
     const nextProbe = Math.min(...waiting.map(a => A[a].limited.nextMs).filter(Boolean), Infinity);
     await Promise.race([new Promise(r => { wake = r; }), sleep(Math.max(1000, Math.min(60_000, nextProbe - Date.now())))]);
   }
@@ -395,10 +419,10 @@ async function run() {
   for (const [, runDir] of inflight) { const f = join(runDir, 'out', 'driver.json'); const d = readJSON(f); if (d && d.status === 'started') writeAtomic(f, JSON.stringify({ ...d, status: 'interrupted' }, null, 2)); }
 
   const left = agents.reduce((n, a) => n + A[a].total - A[a].done, 0);
-  const limitedAgents = agents.filter(a => A[a].limited);
+  const limitedAgents = agents.filter(a => A[a].limited || A[a].authFailed);
   if (stopping) { writeStatus('interrupted', 'Stopped by a signal or the total cap. Run the resume command to continue.'); process.exitCode = 130; }
   else if (limitedAgents.length) {
-    writeStatus('stopped on a usage limit', `${limitedAgents.join(', ')} stopped on a limit (--no-wait or limit_wait_minutes 0). Run the resume command after the limit resets.`);
+    writeStatus(agents.some(a => A[a].authFailed) ? 'stopped: login failed' : 'stopped on a usage limit', `${limitedAgents.join(', ')} stopped (${limitedAgents.map(a => A[a].authFailed ? 'login failed: log in again' : 'usage limit: wait for the reset').join('; ')}). Then run the resume command.`);
     notify('Slop bench: stopped', `${batch} stopped on a usage limit, ${left} pages left.`);
     process.exitCode = 75;
   } else {
