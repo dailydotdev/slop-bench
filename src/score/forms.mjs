@@ -3,7 +3,7 @@
 // endpoint the brief named. Also catches "fake success": a thank-you message with no request.
 // Required links (e.g. the pricing buttons) are checked by href.
 
-const TEST = { email: 'bench-test@example.com', name: 'Bench Tester', message: 'Benchmark test message', schedule: '0 2 * * *', number: '30' };
+const TEST = { email: 'bench-test@example.com', name: 'Bench Tester', message: 'Benchmark test message', title: 'Bench test work item', schedule: '0 2 * * *', number: '30' };
 
 async function fillAndSubmit(page, form) {
   await form.evaluate((f, TEST) => {
@@ -18,6 +18,7 @@ async function fillAndSubmit(page, form) {
       else if (type === 'number' || /grace|minutes|interval/.test(key)) set(el, TEST.number);
       else if (/schedule|cron/.test(key)) set(el, TEST.schedule);
       else if (el.tagName === 'TEXTAREA' || /message|details|note/.test(key)) set(el, TEST.message);
+      else if (/title|subject|summary/.test(key)) set(el, TEST.title);
       else if (/name/.test(key)) set(el, TEST.name);
       else if (type === 'url') set(el, 'https://example.com');
       else set(el, TEST.name);
