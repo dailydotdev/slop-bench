@@ -46,7 +46,7 @@ capture:
 
 pilot:
   setups: [no-skill, one-line-prompt, hallmark, impeccable]
-  briefs: [landing, pricing, dashboard]
+  briefs: [landing, pricing, dashboard, signup, docs]
 
 # Sameness (report): how alike two pages are, 0-100. Weighted mix of distances between
 # the style fingerprints `score` saves. A part missing on either page is left out and the

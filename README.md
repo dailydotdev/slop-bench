@@ -1,6 +1,6 @@
 # The 1,000-page test: harness
 
-The same page briefs go to every anti-slop setup, and each page is built several times. Every page then gets the same neutral checks. 20 setups × 10 briefs × 5 runs = 1,000 pages. The pilot is 4 setups × 3 briefs × 5 runs = 60 pages.
+The same page briefs go to every anti-slop setup, and each page is built several times. Every page then gets the same neutral checks. 2 agents (Claude Code with Opus 5.5, Codex with GPT-6.2 Sol) × 20 setups × 5 briefs (landing, pricing, dashboard, sign-up, docs home) × 5 runs = 1,000 pages. The pilot is Claude Code × 4 setups × 5 briefs × 5 runs = 100 pages.
 
 ## How one page is made
 

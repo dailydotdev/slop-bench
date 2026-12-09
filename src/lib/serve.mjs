@@ -21,9 +21,9 @@ export async function serveSite(siteDir, extraFiles = {}) {
       req.on('data', d => { body += d; if (body.length > 100_000) req.destroy(); });
       req.on('end', () => {
         received.push({ method: req.method, path: url.pathname, type: req.headers['content-type'] || '', body, at: Date.now() });
-        const code = req.method === 'POST' && url.pathname.startsWith('/api/work-items') ? 201 : 200;
+        const code = req.method === 'POST' && (url.pathname.startsWith('/api/work-items') || url.pathname.startsWith('/api/accounts')) ? 201 : 200;
         res.writeHead(code, { 'content-type': 'application/json' });
-        res.end('{"ok":true}');
+        res.end(url.pathname.startsWith('/api/ask') ? '{"ok":true,"answer":"on it"}' : '{"ok":true}');
       });
       return;
     }
