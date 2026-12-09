@@ -71,6 +71,10 @@ Every finished page is scored right away and checked (`src/monitor.mjs`). Result
 
 If one setup is broken on 2 pages for one agent, that setup is **held** for that agent. Its remaining pages are skipped and listed in `held.json` and STATUS.md, and the rest of the batch keeps going. Resume with `--unhold agent__setup` (or `--unhold all`) to build them. `--no-monitor` turns the monitor off.
 
+### Reusing pages (smoke → production)
+
+Production continues the smoke batch, so the 40 smoke pages count as landing run 1. Every page records a `fingerprint` in driver.json: a hash of the brief (text and data files), the setup's agent variant (install, verify, files, script, follow-up, task text) and the runner image. When a batch resumes, the fingerprint of each kept page is checked against the current one. A mismatch is listed in the log and STATUS.md, and the page is not rebuilt unless someone asks. Pages built before fingerprints existed get one recorded when they are first kept, and say so.
+
 ### Usage limits, crashes and resuming
 
 Each agent pauses on its own, for one of three reasons. The other agent keeps building.

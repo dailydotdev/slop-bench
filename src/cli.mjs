@@ -17,6 +17,7 @@ import { mkdirSync, existsSync, readFileSync, writeFileSync, cpSync, rmSync, chm
 import { join, basename } from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { hostname } from 'node:os';
+import { createHash } from 'node:crypto';
 import { loadBench, loadSetups, loadBriefs, loadRunBrief, select, taskText, agentVariant, parseRunId, p } from './lib/config.mjs';
 import { runInSandbox, authEnv, killRunning, cleanupOrphans } from './lib/sandbox.mjs';
 import { checkPage, monitorLine } from './monitor.mjs';
@@ -137,6 +138,23 @@ function jobFor(cell, mode, extra = {}) {
     ...extra,
   };
 }
+
+// What a page was built from: the brief (text + data files), the setup's agent variant
+// (install, verify, files, script, follow-up) with the task text, and the runner image.
+// Recorded on every page; a page kept from an earlier run (e.g. the smoke pages carried into
+// production) is checked against the current values, so a mismatch is visible.
+const sha16 = x => createHash('sha256').update(x).digest('hex').slice(0, 16);
+let imageIdCache;
+const imageId = () => imageIdCache !== undefined ? imageIdCache : (imageIdCache = (() => { try { return execFileSync('docker', ['image', 'inspect', bench.docker?.image || 'thousand-page-runner:1', '--format', '{{.Id}}']).toString().trim().replace('sha256:', '').slice(0, 16); } catch { return null; } })());
+function fingerprint(cell) {
+  const s = cell.setup, b = cell.brief;
+  return {
+    brief: sha16(Buffer.concat([Buffer.from(b.raw), ...(b.assets || []).map(a => readFileSync(a.abs))])),
+    setup: sha16(JSON.stringify({ install: s.install || [], verify: s.verify || null, files: s.files || {}, files_rename: s.files_rename || null, script: s.script || null, followup: s.followup || null, task: taskText() })),
+    image: imageId(),
+  };
+}
+const sameFingerprint = (a, b) => a && b && a.brief === b.brief && a.setup === b.setup && a.image === b.image;
 
 function prepareWork(runDir, brief) {
   rmSync(runDir, { recursive: true, force: true });
@@ -299,6 +317,7 @@ async function run() {
   // --unhold agent__setup[,..] or --unhold all.
   const heldFile = join(base, 'held.json');
   const held = readJSON(heldFile) || {};
+  const mismatched = [];
   const unhold = list(opt('unhold'));
   if (unhold) { for (const k of unhold.includes('all') ? Object.keys(held) : unhold) delete held[k]; writeAtomic(heldFile, JSON.stringify(held, null, 2)); }
   for (const c of cells) {
@@ -307,10 +326,19 @@ async function run() {
     if (held[`${c.agent}__${c.setup.id}`] && !readJSON(join(runDirOf(batch, c.run_id), 'out', 'driver.json'))?.status?.match(/^(built|no_page|agent_error|timeout|over_budget)$/)) { st.held++; continue; }
     const d = readJSON(join(runDirOf(batch, c.run_id), 'out', 'driver.json'));
     spent += attemptsCost(priorAttempts(base, c.run_id));
-    if (d && !REDO.includes(d.status)) { spent += d.totals?.cost_usd || 0; st.done++; continue; } // finished pages are kept
+    if (d && !REDO.includes(d.status)) { // finished pages are kept
+      spent += d.totals?.cost_usd || 0; st.done++;
+      {
+        const now = fingerprint(c);
+        if (!d.fingerprint) { d.fingerprint = now; d.fingerprint_recorded = `${new Date().toISOString()} (page built before fingerprints; recorded when kept)`; writeAtomic(join(runDirOf(batch, c.run_id), 'out', 'driver.json'), JSON.stringify(d, null, 2)); }
+        else if (!sameFingerprint(d.fingerprint, now)) mismatched.push(`${c.run_id} (${['brief', 'setup', 'image'].filter(k => d.fingerprint[k] !== now[k]).join(', ')} changed)`);
+      }
+      continue;
+    }
     st.queue.push(c);
   }
   for (const a of agents) console.log(`${a}: ${A[a].done} done, ${A[a].queue.length} to build${A[a].held ? `, ${A[a].held} held` : ''}`);
+  if (mismatched.length) console.log(`kept pages built from a different brief, setup or image (not rebuilt; rebuild only on request):\n  ${mismatched.join('\n  ')}`);
   for (const [k, v] of Object.entries(held)) console.log(`held: ${k} (${v.reason}). --unhold ${k} to build it.`);
 
   // Fake failures for testing, no model calls: --mock-fail codex:3:1[:limit|transient|auth]
@@ -331,6 +359,7 @@ async function run() {
     const hk = Object.entries(held);
     if (hk.length) lines.push('', '**Held setups** (broke on 2 pages; the rest of the batch keeps going):', ...hk.map(([k, v]) => `- ${k}: ${v.reason} (${v.at}). Resume with \`--unhold ${k}\` to build its pages.`));
     if (existsSync(join(base, 'MONITOR.md'))) lines.push('', 'Per-page checks: MONITOR.md');
+    if (mismatched.length) lines.push('', `**Kept pages built from a different brief, setup or image** (not rebuilt): ${mismatched.join('; ')}`);
     for (const a of agents) if (A[a].paused) lines.push('', `**${a}: ${A[a].paused.title}** at ${A[a].paused.at} on ${A[a].paused.page}: ${A[a].paused.message || '(no message)'}`);
     if (note) lines.push('', note);
     lines.push('', `Spend so far (Claude Code, API-equivalent, incl. redone attempts): $${spent.toFixed(2)}`);
@@ -431,6 +460,7 @@ One line per finished page: OK, or what looks wrong (**BROKEN** = not built or s
     prepareWork(runDir, c.brief);
     const attempts = priorAttempts(base, c.run_id);
     const job = jobFor(c, mode);
+    const fp = fingerprint(c);
     if (mode === 'mock' && list(opt('mock-noskill'))?.includes(`${c.agent}:${c.setup.id}`)) job.mock.fake = 'noskill';
     if (fake && fake.agent === c.agent) {
       if (!fake.fired && st.started === fake.on) { job.mock.fake = fake.kind; fake.fired = true; }
@@ -445,6 +475,7 @@ One line per finished page: OK, or what looks wrong (**BROKEN** = not built or s
     const d = readJSON(f) || { run_id: c.run_id, status: 'harness_error', error: 'no driver.json' };
     if (stopping && (d.status === 'started' || code !== 0)) d.status = 'interrupted';
     d.attempt = attempts.length + 1;
+    if (fp) d.fingerprint = fp;
     if (attempts.length) d.attempts = attempts;
     writeAtomic(f, JSON.stringify(d, null, 2));
     spent += d.totals?.cost_usd || 0;
