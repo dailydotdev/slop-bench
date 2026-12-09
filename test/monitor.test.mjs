@@ -45,3 +45,16 @@ test('not built is broken; over 25 min is slow', () => {
   assert.equal(errorLines('{"type":"result","is_error":true,"result":"API Error: 500"}').length, 1);
   assert.equal(missingLines('{"x":"Unknown skill: hallmark"}').length, 1);
 });
+
+test('a Claude slash-command skill with nothing else to read counts as loaded', async () => {
+  const { slashInvoked } = await import('../src/monitor.mjs');
+  const fd = { id: 'frontend-design', verify: 'test -f "$HOME/.claude/skills/frontend-design/SKILL.md"', script: [{ say: '/frontend-design {{TASK}}' }] };
+  const init = JSON.stringify({ type: 'system', subtype: 'init', skills: ['frontend-design', 'debug'] });
+  assert.ok(slashInvoked(init, 'frontend-design', fd, 'claude-code'));
+  assert.ok(!slashInvoked(init + '\n{"result":"Unknown skill: frontend-design"}', 'frontend-design', fd, 'claude-code'));
+  assert.ok(!slashInvoked(JSON.stringify({ type: 'system', subtype: 'init', skills: ['debug'] }), 'frontend-design', fd, 'claude-code'));
+  assert.ok(!slashInvoked(init, 'frontend-design', fd, 'codex'));
+  const d = run([JSON.parse(init), { type: 'result', is_error: false, result: 'done' }]);
+  const r = checkPage({ runDir: d, driver: { run_id: 'x', setup: 'frontend-design', status: 'built', wall_ms: 3e5 }, score: okScore, ctx: { setupDef: fd, agent: 'claude-code', installHash: null, history: [] } });
+  assert.deepEqual(r.issues, []);
+});

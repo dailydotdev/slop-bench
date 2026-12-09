@@ -35,6 +35,20 @@ export function skillLoaded(text, name) {
   return new RegExp(`skills/${n}\\b|"skill":"${n}"|<command-name>/?${n}\\b|Base directory for this skill:[^"]*${n}`).test(text);
 }
 
+// `claude -p "/name ..."` expands the skill into the prompt without logging it, so a
+// self-contained skill (one SKILL.md, nothing else to read) leaves no trace. Count it as
+// loaded when the script sends "/name", the session lists the skill, and nothing says the
+// command was unknown.
+export function slashInvoked(text, name, setupDef, agent) {
+  if (agent !== 'claude-code') return false;
+  const steps = setupDef.script || [];
+  if (!steps.some(st => String(st.say || '').trimStart().startsWith(`/${name}`))) return false;
+  const init = text.split('\n').find(l => l.includes('"subtype":"init"'));
+  let skills = [];
+  try { skills = JSON.parse(init).skills || []; } catch {}
+  return skills.includes(name) && !/Unknown (?:slash )?(?:command|skill)/i.test(text);
+}
+
 // Error lines in the transcript (both CLIs), minus known noise.
 export function errorLines(text) {
   const out = [];
@@ -72,7 +86,7 @@ export function checkPage({ runDir, driver: d, score: s, ctx }) {
 
   if (!built) add('broken', 'not_built', `status ${d.status}${s && s.built === false ? ', no site/index.html' : ''}`);
   const skill = skillName(ctx.setupDef || {}, ctx.agent);
-  if (skill && !skillLoaded(text, skill)) add('broken', 'skill_not_loaded', `the transcript never reads or invokes the ${skill} skill`);
+  if (skill && !skillLoaded(text, skill) && !slashInvoked(text, skill, ctx.setupDef || {}, ctx.agent)) add('broken', 'skill_not_loaded', `the transcript never reads or invokes the ${skill} skill`);
   const cutOff = d.status === 'timed_out' || (d.turns || []).some(t => t.timed_out);
   if (cutOff) add('warn', 'cut_off', `stopped by the time limit${d.status === 'timed_out' ? ' (page limit)' : ' (turn limit)'}; scored on what it had built`);
   if ((d.followups_used || 0) > 0) add('warn', 'followups', `${d.followups_used} follow-up${d.followups_used > 1 ? 's' : ''} needed to get a page`);
