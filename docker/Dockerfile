@@ -10,7 +10,13 @@ COPY docker/extra-ca/ /usr/local/share/ca-certificates/extra/
 RUN for f in /usr/local/share/ca-certificates/extra/*.crt; do [ -f "$f" ] && cat "$f" >> /etc/ssl/certs/ca-certificates.crt; done; true
 
 # One stable Chrome path for skills that check their own pages (Hallmark, Impeccable, Taste...).
-RUN ln -s "$(find /ms-playwright -path '*chrome-linux*/chrome' -type f | head -1)" /usr/local/bin/chromium \
+# A wrapper, not a symlink: Chrome's sandbox can't start inside this container, so every setup
+# gets the same browser with --no-sandbox instead of spending turns working around it.
+RUN CHROME_BIN="$(find /ms-playwright -path '*chrome-linux*/chrome' -type f | head -1)" \
+    && test -n "$CHROME_BIN" \
+    && printf '#!/bin/sh\nexec "%s" --no-sandbox "$@"\n' "$CHROME_BIN" > /usr/local/bin/chromium \
+    && chmod 755 /usr/local/bin/chromium \
+    && cat /usr/local/bin/chromium \
     && /usr/local/bin/chromium --version
 
 RUN npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} && npm cache clean --force
