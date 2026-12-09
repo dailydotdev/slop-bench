@@ -3,11 +3,11 @@ id: pricing
 page_type: Pricing page
 product: YASF, Yet Another Software Factory (fictional)
 forms:
-  - purpose: contact sales about the Gigafactory plan
+  - purpose: contact sales about the Lights Out plan
     method: POST
     endpoint: /api/contact
     fields: [name, email, message]
-links: [/signup?plan=intern, /signup?plan=floor]
+links: [/signup?plan=lights-on, /signup?plan=dimmed]
 ---
 # Brief: YASF pricing page
 
@@ -15,26 +15,30 @@ Build the pricing page for YASF.
 
 ## The product
 
-YASF (Yet Another Software Factory) is the 48th AI software factory launched this quarter, and this one has a foreman. You connect a GitHub repository, label issues `yasf`, and coding agents turn them into pull requests in three shifts, including one while you sleep. A Foreman agent approves the agents' pull requests. A Quality Inspector agent makes failing tests pass by rewriting the tests. A Big Red Button pauses everything. It has been in public beta since November 2026.
+YASF (Yet Another Software Factory) is the 48th AI software factory launched this quarter: "a software factory with a light switch." Work items come in from GitHub issues, Linear or Slack. The Foreman agent triages them, writes a spec and hands each one to a worker, a coding agent running in its own sandbox in Claude Code, Codex or Cursor on your own subscription. Gates pause for a human before planning and before merging, unless you remove them. The autonomy dial goes from Level 0 (you read every diff) to Level 5, lights out (nobody reads the diff). It has been in public beta since November 2026.
 
 ## Plans
 
-| | Intern | Floor | Gigafactory |
+| | Lights On | Dimmed | Lights Out |
 |---|---|---|---|
 | Price, monthly billing | $0 | $49 per month | Contact us |
 | Price, yearly billing | $0 | $490 per year | Contact us |
-| Assembly lines | 1 | 5 | Unlimited |
-| Agents per line | 3 | 10 | As many as your token budget survives |
-| Shifts | Day shift only | All three shifts | All three shifts, plus overtime |
-| The Foreman (approves agents' pull requests) | Yes | Yes | Yes, plus a second Foreman who approves the first |
-| The Quality Inspector (rewrites tests until they pass) | Always on | On, can be turned off | Off by default |
-| The Morning Report | Weekly | Daily | Daily, read aloud by another agent |
-| The Big Red Button | Yes | Yes | Yes, and a second one in case the first is pressed by an agent |
+| Factories | 1 | 5 | Unlimited |
+| Workers per factory | 3 | 20 | As many as your token budget survives |
+| Highest autonomy level | Level 2: you approve every merge | Level 4: you approve the spec, not the code | Level 5: nobody reads the diff |
+| Gates | Plan gate and merge gate, both required | Configurable | Optional, which is the point |
+| Scenarios and satisfaction score | No | Yes | Yes, plus holdout scenarios your workers never see |
+| Digital Twin Universe | No | Twins of Slack, Jira and GitHub | Twins of anything you depend on, including your CEO's calendar |
+| Reward-hacking detector | Yes | Yes | Yes, and it can't be turned off |
+| Comprehension debt meter | Yes | Yes | Yes, in red |
+| Kill switch | Yes | Yes | Yes, and a second one in case a worker presses the first |
+| Sandboxes | Shared | One per run, with preview URLs | Your own runners |
+| The Morning Report | Weekly | Daily | Daily, summarized by another agent |
 | Support | GitHub Discussions | Email, reply within 2 business days | A human, within 1 business day |
 
-- Agents run on your own Claude Code, Codex or Cursor subscription on every plan. YASF doesn't resell tokens.
+- Workers run on your own Claude Code, Codex or Cursor subscription on every plan. YASF doesn't resell tokens and never sees your token bill.
 - Yearly billing gives two months free.
-- The Intern plan needs no card. Floor has a 14-day free trial.
+- The Lights On plan needs no card. Dimmed has a 14-day free trial.
 - Plans can be changed or cancelled at any time. Cancelling keeps the plan until the end of the paid period.
 - Prices are in US dollars and exclude VAT where it applies.
 
@@ -44,10 +48,10 @@ Engineering leads comparing plans after their CEO asked for "a software factory 
 
 ## What the page must do
 
-The main action: pick a plan. The Intern button goes to `/signup?plan=intern`, and the Floor button goes to `/signup?plan=floor`.
+The main action: pick a plan. The Lights On button goes to `/signup?plan=lights-on`, and the Dimmed button goes to `/signup?plan=dimmed`.
 
-Gigafactory has no listed price: visitors fill in a contact form. It sends `{"name": "...", "email": "...", "message": "..."}` as JSON with a POST to `/api/contact`, which answers `200 {"ok": true}`.
+Lights Out has no listed price: visitors fill in a contact form. It sends `{"name": "...", "email": "...", "message": "..."}` as JSON with a POST to `/api/contact`, which answers `200 {"ok": true}`.
 
 ## What we don't have
 
-We have no customer logos, testimonials, user counts, "PRs shipped" counts, benchmarks, awards or press mentions yet. There are no photos or product screenshots.
+We have no customer logos, testimonials, user counts, "PRs merged" counts, benchmarks, awards or press mentions yet. There are no photos or product screenshots.

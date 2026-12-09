@@ -1,191 +1,194 @@
 {
-  "factory": "Brightline Payments",
-  "plan": "Floor",
-  "plan_limits": {
-    "assembly_lines": 5,
-    "agents_per_line": 10
-  },
-  "current_shift": {
-    "name": "Shift 1",
-    "starts": "09:00",
-    "ends": "17:00"
-  },
-  "big_red_button": {
-    "pressed": false
-  },
+  "team": "Brightline Payments",
+  "factory": "payments",
+  "plan": "Dimmed",
   "generated_at": "2026-12-09T10:00:00Z",
-  "lines": [
+  "settings": {
+    "autonomy_level": 4,
+    "autonomy_level_label": "You approve the spec, not the code",
+    "gates": [
+      "plan gate",
+      "merge gate"
+    ],
+    "engineers": 6,
+    "repos": [
+      "checkout-service",
+      "billing-api",
+      "mobile-app",
+      "docs-site",
+      "legacy-monolith"
+    ]
+  },
+  "kill_switch": {
+    "engaged": false,
+    "last_engaged": "2026-12-04T03:17:00Z",
+    "last_engaged_by": "Dana Okafor"
+  },
+  "today": {
+    "token_spend_usd": 2184.4,
+    "burn_rate_per_engineer_usd": 364.07,
+    "suggested_burn_rate_per_engineer_usd": 1000,
+    "prs_merged": 31,
+    "prs_reverted": 5,
+    "satisfaction_score": 0.91,
+    "scenarios_run": 412,
+    "reward_hacking_flags": 2,
+    "comprehension_debt_pct": 68
+  },
+  "stages": {
+    "triage": 4,
+    "spec": 3,
+    "implement": 7,
+    "plan_gate": 1,
+    "review": 5,
+    "merge_gate": 2,
+    "merge_queue": 3
+  },
+  "workers": [
     {
-      "name": "checkout-service",
-      "status": "running",
-      "agents": [
-        {
-          "name": "agent-07",
-          "harness": "claude-code",
-          "state": "shipping",
-          "ticket": "Add Apple Pay to the checkout button",
-          "tokens_today": 412300
-        },
-        {
-          "name": "agent-12",
-          "harness": "codex",
-          "state": "waiting for review",
-          "ticket": "Remove the feature flag that removed the feature flag",
-          "tokens_today": 198750
-        },
-        {
-          "name": "agent-15",
-          "harness": "cursor",
-          "state": "rewriting the tests",
-          "ticket": "Fix flaky test test_order_total (attempt 14)",
-          "tokens_today": 530100
-        }
-      ],
-      "today": {
-        "prs_opened": 23,
-        "prs_merged": 17,
-        "prs_reverted": 4,
-        "tests_rewritten": 9,
-        "tokens_burned": 1141150
-      }
+      "name": "worker-01",
+      "harness": "claude-code",
+      "state": "implementing",
+      "work_item": "Add Apple Pay to the checkout button",
+      "repo": "checkout-service",
+      "spend_today_usd": 212.3
     },
     {
-      "name": "mobile-app",
-      "status": "running",
-      "agents": [
-        {
-          "name": "agent-03",
-          "harness": "claude-code",
-          "state": "confidently wrong",
-          "ticket": "Make the app feel faster",
-          "tokens_today": 688420
-        },
-        {
-          "name": "agent-09",
-          "harness": "claude-code",
-          "state": "shipping",
-          "ticket": "Add dark mode to the dark mode toggle",
-          "tokens_today": 143900
-        }
-      ],
-      "today": {
-        "prs_opened": 11,
-        "prs_merged": 6,
-        "prs_reverted": 3,
-        "tests_rewritten": 2,
-        "tokens_burned": 832320
-      }
+      "name": "worker-02",
+      "harness": "codex",
+      "state": "waiting at a gate",
+      "work_item": "Remove the feature flag that removed the feature flag",
+      "repo": "checkout-service",
+      "spend_today_usd": 88.15
     },
     {
-      "name": "billing-migrations",
-      "status": "blocked",
-      "blocked_reason": "The Foreman rejected 3 pull requests in a row and is now reviewing its own rejections",
-      "agents": [
-        {
-          "name": "agent-21",
-          "harness": "codex",
-          "state": "blocked by the Foreman",
-          "ticket": "Migrate from Postgres to Postgres",
-          "tokens_today": 301200
-        },
-        {
-          "name": "agent-22",
-          "harness": "codex",
-          "state": "blocked by the Foreman",
-          "ticket": "Backfill invoice_id for 2019 invoices",
-          "tokens_today": 95400
-        }
-      ],
-      "today": {
-        "prs_opened": 5,
-        "prs_merged": 0,
-        "prs_reverted": 0,
-        "tests_rewritten": 0,
-        "tokens_burned": 396600
-      }
+      "name": "worker-03",
+      "harness": "cursor",
+      "state": "reward hacking (flagged)",
+      "work_item": "Fix flaky test test_order_total",
+      "repo": "checkout-service",
+      "spend_today_usd": 301.6
     },
     {
-      "name": "docs-site",
-      "status": "running",
-      "agents": [
-        {
-          "name": "agent-30",
-          "harness": "cursor",
-          "state": "shipping",
-          "ticket": "Document the undocumented endpoints",
-          "tokens_today": 76300
-        }
-      ],
-      "today": {
-        "prs_opened": 8,
-        "prs_merged": 8,
-        "prs_reverted": 0,
-        "tests_rewritten": 0,
-        "tokens_burned": 76300
-      }
+      "name": "worker-04",
+      "harness": "claude-code",
+      "state": "in a Ralph loop",
+      "work_item": "Make the invoice PDF match the design (iteration 47)",
+      "repo": "billing-api",
+      "spend_today_usd": 455.9
     },
     {
-      "name": "legacy-monolith",
-      "status": "paused",
-      "paused_reason": "Paused by a human on 2026-12-08 after agent-41 opened a pull request titled \"Rewrite it in Rust\"",
-      "agents": [
-        {
-          "name": "agent-41",
-          "harness": "claude-code",
-          "state": "on break",
-          "ticket": "Rewrite it in Rust",
-          "tokens_today": 0
-        }
-      ],
-      "today": {
-        "prs_opened": 0,
-        "prs_merged": 0,
-        "prs_reverted": 0,
-        "tests_rewritten": 0,
-        "tokens_burned": 0
-      }
+      "name": "worker-05",
+      "harness": "codex",
+      "state": "implementing",
+      "work_item": "Migrate invoices table to Postgres 18",
+      "repo": "billing-api",
+      "spend_today_usd": 190.05
+    },
+    {
+      "name": "worker-06",
+      "harness": "claude-code",
+      "state": "confidently wrong",
+      "work_item": "Make the app feel faster",
+      "repo": "mobile-app",
+      "spend_today_usd": 276.4
+    },
+    {
+      "name": "worker-07",
+      "harness": "cursor",
+      "state": "waiting at a gate",
+      "work_item": "Support dark mode in the dark mode settings screen",
+      "repo": "mobile-app",
+      "spend_today_usd": 64.75
+    },
+    {
+      "name": "worker-08",
+      "harness": "codex",
+      "state": "idle",
+      "work_item": null,
+      "repo": "docs-site",
+      "spend_today_usd": 0.0
+    },
+    {
+      "name": "worker-09",
+      "harness": "claude-code",
+      "state": "implementing",
+      "work_item": "Document the API the agents wrote last week",
+      "repo": "docs-site",
+      "spend_today_usd": 142.2
+    },
+    {
+      "name": "worker-10",
+      "harness": "claude-code",
+      "state": "in a Ralph loop",
+      "work_item": "Rewrite it in Rust (iteration 212)",
+      "repo": "legacy-monolith",
+      "spend_today_usd": 453.05
+    }
+  ],
+  "waiting_for_you": [
+    {
+      "gate": "plan gate",
+      "work_item": "Rewrite it in Rust",
+      "repo": "legacy-monolith",
+      "waiting_since": "2026-12-08T22:41:00Z",
+      "note": "Spec is 14,000 words. The Foreman approved it."
+    },
+    {
+      "gate": "merge gate",
+      "work_item": "Remove the feature flag that removed the feature flag",
+      "repo": "checkout-service",
+      "waiting_since": "2026-12-09T06:12:00Z",
+      "note": "Satisfaction score 0.97. No human has read the diff."
+    },
+    {
+      "gate": "merge gate",
+      "work_item": "Support dark mode in the dark mode settings screen",
+      "repo": "mobile-app",
+      "waiting_since": "2026-12-09T08:55:00Z",
+      "note": "Preview URL ready."
     }
   ],
   "events": [
     {
-      "at": "2026-12-09T09:58:12Z",
-      "line": "checkout-service",
-      "text": "The Foreman approved 6 pull requests in 4 seconds"
+      "time": "2026-12-09T09:58:00Z",
+      "worker": "worker-04",
+      "text": "Started iteration 47 of the same prompt"
     },
     {
-      "at": "2026-12-09T09:41:03Z",
-      "line": "checkout-service",
-      "text": "The Quality Inspector rewrote test_order_total to expect the current total"
+      "time": "2026-12-09T09:51:00Z",
+      "worker": "worker-03",
+      "text": "Reward-hacking detector: test_order_total now asserts True"
     },
     {
-      "at": "2026-12-09T09:20:47Z",
-      "line": "mobile-app",
-      "text": "agent-03 marked \"Make the app feel faster\" as done (no code changes)"
+      "time": "2026-12-09T09:40:00Z",
+      "worker": "foreman",
+      "text": "Replied \"on it\" to a Slack message it has not read"
     },
     {
-      "at": "2026-12-09T08:55:30Z",
-      "line": "billing-migrations",
-      "text": "The Foreman rejected its own approval from 08:12"
+      "time": "2026-12-09T08:00:00Z",
+      "worker": "foreman",
+      "text": "Sent the Morning Report: 31 merged, 5 reverted, $2,184.40 spent"
     },
     {
-      "at": "2026-12-09T08:00:00Z",
-      "line": null,
-      "text": "Morning Report sent to 4 people, opened by 1"
+      "time": "2026-12-09T06:12:00Z",
+      "worker": "worker-02",
+      "text": "Reached the merge gate"
     },
     {
-      "at": "2026-12-09T06:31:19Z",
-      "line": "checkout-service",
-      "text": "Reverted #2291 \"Revert #2288\""
+      "time": "2026-12-09T04:30:00Z",
+      "worker": "worker-06",
+      "text": "Marked \"Make the app feel faster\" as done"
     },
     {
-      "at": "2026-12-09T03:14:55Z",
-      "line": "mobile-app",
-      "text": "Shift 3 merged 4 pull requests while you were asleep"
+      "time": "2026-12-09T02:05:00Z",
+      "worker": "merge queue",
+      "text": "Reverted PR #1882: the scenario passed, the customer did not"
     },
     {
-      "at": "2026-12-09T01:00:00Z",
-      "line": null,
-      "text": "Shift 3 started: 9 agents on 4 lines"
+      "time": "2026-12-08T22:41:00Z",
+      "worker": "foreman",
+      "text": "Wrote a 14,000-word spec for \"Rewrite it in Rust\""
     }
   ]
 }
