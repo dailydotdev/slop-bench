@@ -9,7 +9,7 @@ import { serveSite } from '../lib/serve.mjs';
 import { inventedCheck } from './invented.mjs';
 import { formsCheck } from './forms.mjs';
 import { generatedImages } from './images.mjs';
-import { styleFingerprint, dhash, embedImage } from './style.mjs';
+import { styleFingerprint, dhash, embedImage, uniformity } from './style.mjs';
 import { p } from '../lib/config.mjs';
 
 let slopcop;
@@ -95,6 +95,7 @@ export async function scoreRun({ runDir, brief, browser, bench }) {
     const fold = join(shotsDir, '1440-fold.png');
     if (existsSync(fold) && !score.style.error) {
       score.style.dhash = await dhash(page, fold).catch(() => null);
+      score.first_screen_uniform = await uniformity(page, fold).catch(() => null);
       score.style.embedding = await embedImage(fold, join(shotsDir, 'embed.json'));
     }
 

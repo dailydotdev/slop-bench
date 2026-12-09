@@ -133,6 +133,20 @@ export async function dhash(page, pngPath) {
   }, `data:image/png;base64,${b64}`);
 }
 
+// Share of the screenshot covered by its single most common color (coarse buckets).
+// Near 1 = a blank or near-blank first screen.
+export async function uniformity(page, pngPath) {
+  const b64 = readFileSync(pngPath).toString('base64');
+  return page.evaluate(async src => {
+    const img = new Image(); img.src = src; await img.decode();
+    const c = document.createElement('canvas'); c.width = 96; c.height = 60;
+    const g = c.getContext('2d'); g.drawImage(img, 0, 0, 96, 60);
+    const d = g.getImageData(0, 0, 96, 60).data, n = {};
+    for (let i = 0; i < d.length; i += 4) { const k = (d[i] >> 4) + '.' + (d[i + 1] >> 4) + '.' + (d[i + 2] >> 4); n[k] = (n[k] || 0) + 1; }
+    return +(Math.max(...Object.values(n)) / (96 * 60)).toFixed(3);
+  }, `data:image/png;base64,${b64}`);
+}
+
 // Local image embedding (DINOv2-small CLS vector). Optional: if the package or model is
 // missing, returns null and the sameness score uses the other parts.
 let extractor;

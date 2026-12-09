@@ -51,6 +51,11 @@ limit_wait_minutes: 15
 transient_wait_minutes: 2
 
 concurrency: 2
+# At most this many pages per agent at once (Ido, Dec 9: one Claude and one Codex page at a
+# time). Overrides concurrency when set; --per-agent N for every agent.
+concurrency_per_agent:
+  claude-code: 1
+  codex: 1
 
 isolation: docker               # docker | local (local = fresh HOME per run, weaker; dev only)
 docker:

@@ -60,6 +60,17 @@ A real run refuses to start without `--yes` and without a login for each agent, 
 
 `bench.yaml` `agents` holds each agent's model, effort and pinned CLI version: Claude Code (`claude -p`, stream-json) and Codex (`codex exec --json`, resumed with `codex exec resume <thread id>`, `-c model_reasoning_effort=...`, `--dangerously-bypass-approvals-and-sandbox` because the container is the sandbox, `--dangerously-bypass-hook-trust` so hooks a setup installs run as they do in Claude Code). Run ids are `<agent>__<setup>__<brief>__r<k>`. A setup's `codex:` block in `setups.yaml` says how it runs on Codex: the skills CLI with `--agent codex` (skills land in `~/.agents/skills`), `$name` instead of `/name`, AGENTS.md instead of CLAUDE.md, the Codex plugin commands where a README gives them, or `unavailable` with the reason. Each container gets only its own agent's login. A ChatGPT-plan login is passed as `CODEX_AUTH_JSON` and written to `~/.codex/auth.json` inside the container, after the install hash, and never logged.
 
+### One page per agent, and the monitor
+
+`concurrency_per_agent` (bench.yaml) runs at most one Claude page and one Codex page at a time (Ido, Dec 9). `--per-agent N` overrides it.
+
+Every finished page is scored right away and checked (`src/monitor.mjs`). Results go to `results/<batch>/monitor.jsonl` and `MONITOR.md`, one line per page. A page with a problem sends a notification. Each issue has a level:
+- **broken:** the page wasn't built, or the transcript never reads or invokes the setup's skill.
+- **warn:** follow-ups needed; "Unknown skill", "command not found" or "No such file" in tool output; installed files differ from the install check; over 25 min, or over 2x the setup's median; cost or tokens over 2x the running median; a near-blank first screen; forms not sent; links missing; console errors; more than 15 axe violations; sideways scrolling on a phone; error lines in the transcript.
+- **info:** invented claims or social proof, and generated images.
+
+If one setup is broken on 2 pages for one agent, that setup is **held** for that agent. Its remaining pages are skipped and listed in `held.json` and STATUS.md, and the rest of the batch keeps going. Resume with `--unhold agent__setup` (or `--unhold all`) to build them. `--no-monitor` turns the monitor off.
+
 ### Usage limits, crashes and resuming
 
 Each agent pauses on its own, for one of three reasons. The other agent keeps building.

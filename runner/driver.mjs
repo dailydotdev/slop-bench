@@ -68,6 +68,21 @@ function sh(cmd, { cwd = workDir, timeoutMs, logFile }) {
 
 // A stable fingerprint of everything the setup put on disk, so a rerun can tell
 // whether the skill changed between batches.
+// Lock and registry files record when something was installed; drop those times so the
+// same install hashes the same every run (the monitor compares it with the install check).
+const TIME_KEY = /(?:^|_)(?:at|time|date|timestamp)$|At$|Time$|Date$|Updated$|Modified$/i;
+// Files that only record when something ran (backups, sweep markers): not part of the install.
+const VOLATILE = /\/\.claude\/backups\/|\.last_inuse_sweep$|\.claude\.json\.backup/;
+function stableBytes(p) {
+  const buf = readFileSync(p);
+  if (!/(?:lock|marketplaces|installed_plugins)[^/]*\.json$/i.test(p)) return buf;
+  try {
+    const strip = v => Array.isArray(v) ? v.map(strip) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([k]) => !TIME_KEY.test(k)).map(([k, x]) => [k, strip(x)])) : v;
+    return Buffer.from(JSON.stringify(strip(JSON.parse(buf.toString('utf8')))));
+  } catch { return buf; }
+}
+
+const hashedFiles = []; // written to out/installed-files.txt, to see what changed when hashes differ
 function hashTree(paths) {
   const h = createHash('sha256');
   const walk = p => {
@@ -78,9 +93,11 @@ function hashTree(paths) {
         if (name === 'node_modules' || name === '.git') continue;
         walk(join(p, name));
       }
-    } else if (st.isFile() && st.size < 5_000_000) {
+    } else if (st.isFile() && st.size < 5_000_000 && !VOLATILE.test(p)) {
+      const b = stableBytes(p);
       h.update(relative('/', p));
-      h.update(readFileSync(p));
+      h.update(b);
+      hashedFiles.push(`${createHash('sha256').update(b).digest('hex').slice(0, 12)}  ${relative('/', p)}`);
     }
   };
   paths.forEach(walk);
@@ -234,7 +251,10 @@ async function mockTurn(message, sessionId, n, step) {
     transient: [529, 'stream disconnected before completion: error sending request for url (https://chatgpt.com/backend-api/codex/responses)', 'API Error: 529 Overloaded'],
     auth: [401, 'Your access token could not be refreshed because your refresh token was revoked. Please log out and sign in again.', 'Invalid API key · Please run /login'],
   };
-  if (fake) { limit = true; status = FAKE[fake][0]; text = codex ? FAKE[fake][1] : FAKE[fake][2]; }
+  // like a real run, read the setup's skill (the monitor checks for it), unless testing 'noskill'
+  const skill = fake !== 'noskill' && String(job.setup.verify || '').match(/skills\/([\w.@-]+)\/SKILL\.md/)?.[1];
+  const skillPath = skill && `/home/bench/${codex ? '.agents' : '.claude'}/skills/${skill}/SKILL.md`;
+  if (fake && FAKE[fake]) { limit = true; status = FAKE[fake][0]; text = codex ? FAKE[fake][1] : FAKE[fake][2]; }
   else if (step?.answers?.length && !sessionId) text = 'Before I start: who is this for, and what tone should it have?';
   else {
     if (message.includes(' init') && !message.includes('BRIEF')) writeFileSync(join(workDir, 'PRODUCT.md'), '# Product\n(mock)\n');
@@ -244,12 +264,14 @@ async function mockTurn(message, sessionId, n, step) {
   const lines = codex
     ? [{ type: 'thread.started', thread_id: sid }, { type: 'turn.started' },
        ...(limit ? [{ type: 'error', message: text }, { type: 'turn.failed', error: { message: text } }]
-                 : [{ type: 'item.completed', item: { id: 'item_0', type: 'command_execution', command: 'cp', exit_code: 0 } },
+                 : [...(skillPath ? [{ type: 'item.completed', item: { id: 'item_s', type: 'command_execution', command: `cat ${skillPath}`, exit_code: 0 } }] : []),
+                    { type: 'item.completed', item: { id: 'item_0', type: 'command_execution', command: 'cp', exit_code: 0 } },
                     { type: 'item.completed', item: { id: 'item_1', type: 'agent_message', text } },
                     { type: 'turn.completed', usage: { input_tokens: 1200, cached_input_tokens: 800, output_tokens: 90, reasoning_output_tokens: 40 } }])]
-    : [{ type: 'result', is_error: limit, ...(limit ? { api_error_status: status, subtype: 'error_during_execution' } : {}), session_id: sid, result: text, total_cost_usd: 0, num_turns: 3, duration_ms: 10, usage: { input_tokens: 0, output_tokens: 0 } }];
+    : [...(skillPath && !limit ? [{ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read', input: { file_path: skillPath } }] } }] : []),
+       { type: 'result', is_error: limit, ...(limit ? { api_error_status: status, subtype: 'error_during_execution' } : {}), session_id: sid, result: text, total_cost_usd: 0, num_turns: 3, duration_ms: 10, usage: { input_tokens: 0, output_tokens: 0 } }];
   writeFileSync(join(outDir, `turn-${n}.jsonl`), lines.map(l => JSON.stringify(l)).join('\n') + '\n');
-  const res = codex ? codexResult(lines, limit ? 1 : 0) : claudeResult(lines[0]);
+  const res = codex ? codexResult(lines, limit ? 1 : 0) : claudeResult(lines.at(-1));
   return { exit: limit ? 1 : 0, res };
 }
 
@@ -380,6 +402,7 @@ async function main() {
   }
   record.install = { ok: true, steps: steps.length, ms: Date.now() - t0 };
   record.installed_hash = hashTree([join(HOME, '.claude'), join(HOME, '.agents'), join(HOME, '.codex', 'skills'), join(HOME, '.codex', 'plugins', 'cache'), join(HOME, '.codex', 'hooks.json'), join(HOME, '.codex', 'config.toml'), join(workDir, '.claude'), join(workDir, 'CLAUDE.md'), join(workDir, 'AGENTS.md'), join(workDir, 'DESIGN.md')].filter(p => !p.endsWith('.claude.json')));
+  writeFileSync(join(outDir, 'installed-files.txt'), hashedFiles.join('\n') + '\n');
   if (job.agent_kind === 'codex' && job.mode !== 'mock') record.codex_auth = codexAuth();
 
   // 2. files

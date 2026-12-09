@@ -1,0 +1,47 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { checkPage, skillName, skillLoaded, errorLines, missingLines } from '../src/monitor.mjs';
+
+const run = lines => { const d = mkdtempSync(join(tmpdir(), 'mon-')); mkdirSync(join(d, 'out')); writeFileSync(join(d, 'out', 'turn-1.jsonl'), lines.map(l => JSON.stringify(l)).join('\n')); return d; };
+const okScore = { built: true, forms: { expected: 1, sent: 1, links_missing: [] }, console_errors: 0, axe: { violations: 2 }, layout: {}, invented: {}, first_screen_uniform: 0.4 };
+const hallmark = { id: 'hallmark', verify: 'test -f "$HOME/.claude/skills/hallmark/SKILL.md"', codex: { verify: 'test -f "$HOME/.agents/skills/hallmark/SKILL.md"' } };
+const ctx = (extra = {}) => ({ setupDef: hallmark, agent: 'codex', installHash: null, history: [], ...extra });
+
+test('skill name and loading', () => {
+  assert.equal(skillName(hallmark, 'codex'), 'hallmark');
+  assert.equal(skillName({ id: 'no-skill' }, 'codex'), null);
+  assert.ok(skillLoaded('{"command":"cat /home/bench/.agents/skills/hallmark/SKILL.md"}', 'hallmark'));
+  assert.ok(skillLoaded('{"name":"Skill","input":{"skill":"hallmark"}}', 'hallmark'));
+  assert.ok(!skillLoaded('{"command":"ls"}', 'hallmark'));
+});
+
+test('a clean page is OK', () => {
+  const d = run([{ type: 'item.completed', item: { type: 'command_execution', command: 'cat ~/.agents/skills/hallmark/SKILL.md' } },
+    { type: 'error', message: '`--dangerously-bypass-hook-trust` is enabled.' }]);
+  const r = checkPage({ runDir: d, driver: { run_id: 'x', setup: 'hallmark', status: 'built', wall_ms: 6e5, totals: { input_tokens: 1e5 } }, score: okScore, ctx: ctx() });
+  assert.deepEqual(r.issues, []);
+  assert.equal(r.broken, false);
+});
+
+test('broken and warn cases', () => {
+  const d = run([{ type: 'item.completed', item: { type: 'command_execution', aggregated_output: 'bash: line 1: python: command not found' } },
+    { type: 'turn.failed', error: { message: 'stream disconnected' } }]);
+  const score = { ...okScore, forms: { expected: 1, sent: 0, links_missing: ['/login'] }, console_errors: 2, axe: { violations: 22 }, first_screen_uniform: 0.99, invented: { invented_claims: 1, social_proof_flags: 0 }, generated_images: { count: 1 } };
+  const history = [1, 2, 3].map(() => ({ setup: 'hallmark', agent: 'codex', minutes: 5, tokens: 1e6, cost: null }));
+  const r = checkPage({ runDir: d, driver: { run_id: 'x', setup: 'hallmark', status: 'built', wall_ms: 12 * 6e4, followups_used: 1, installed_hash: 'aaaa', totals: { input_tokens: 3e6 } }, score, ctx: ctx({ installHash: 'bbbb', history }) });
+  const codes = r.issues.map(i => i.code).sort();
+  assert.deepEqual(codes, ['axe', 'blank_first_screen', 'console_errors', 'expensive', 'followups', 'forms_not_sent', 'generated_images', 'install_drift', 'invented', 'links_missing', 'missing_in_transcript', 'skill_not_loaded', 'slow', 'transcript_errors'].sort());
+  assert.equal(r.broken, true);
+  assert.equal(r.issues.find(i => i.code === 'invented').level, 'info');
+});
+
+test('not built is broken; over 25 min is slow', () => {
+  const d = run([{ type: 'result', is_error: false, result: 'read /home/bench/.claude/skills/hallmark/SKILL.md' }]);
+  const r = checkPage({ runDir: d, driver: { run_id: 'x', setup: 'hallmark', status: 'no_page', wall_ms: 26 * 6e4 }, score: { built: false }, ctx: ctx({ agent: 'claude-code' }) });
+  assert.deepEqual(r.issues.map(i => i.code), ['not_built', 'slow']);
+  assert.equal(errorLines('{"type":"result","is_error":true,"result":"API Error: 500"}').length, 1);
+  assert.equal(missingLines('{"x":"Unknown skill: hallmark"}').length, 1);
+});

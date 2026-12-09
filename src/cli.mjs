@@ -19,6 +19,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { hostname } from 'node:os';
 import { loadBench, loadSetups, loadBriefs, loadRunBrief, select, taskText, agentVariant, parseRunId, p } from './lib/config.mjs';
 import { runInSandbox, authEnv, killRunning, cleanupOrphans } from './lib/sandbox.mjs';
+import { checkPage, monitorLine } from './monitor.mjs';
 
 const argv = process.argv.slice(2);
 const cmd = argv[0];
@@ -293,16 +294,24 @@ async function run() {
 
   // Per-agent queues; a pause on one agent never stops the other.
   let spent = 0;
-  const A = Object.fromEntries(agents.map(a => [a, { queue: [], total: 0, done: 0, inflight: 0, paused: null, probing: false, polls: 0, started: 0 }]));
+  const A = Object.fromEntries(agents.map(a => [a, { queue: [], total: 0, done: 0, held: 0, inflight: 0, paused: null, probing: false, polls: 0, started: 0 }]));
+  // Held setups (the monitor saw one setup break twice on one agent): skipped until
+  // --unhold agent__setup[,..] or --unhold all.
+  const heldFile = join(base, 'held.json');
+  const held = readJSON(heldFile) || {};
+  const unhold = list(opt('unhold'));
+  if (unhold) { for (const k of unhold.includes('all') ? Object.keys(held) : unhold) delete held[k]; writeAtomic(heldFile, JSON.stringify(held, null, 2)); }
   for (const c of cells) {
     const st = A[c.agent];
     st.total++;
+    if (held[`${c.agent}__${c.setup.id}`] && !readJSON(join(runDirOf(batch, c.run_id), 'out', 'driver.json'))?.status?.match(/^(built|no_page|agent_error|timeout|over_budget)$/)) { st.held++; continue; }
     const d = readJSON(join(runDirOf(batch, c.run_id), 'out', 'driver.json'));
     spent += attemptsCost(priorAttempts(base, c.run_id));
     if (d && !REDO.includes(d.status)) { spent += d.totals?.cost_usd || 0; st.done++; continue; } // finished pages are kept
     st.queue.push(c);
   }
-  for (const a of agents) console.log(`${a}: ${A[a].done} done, ${A[a].queue.length} to build`);
+  for (const a of agents) console.log(`${a}: ${A[a].done} done, ${A[a].queue.length} to build${A[a].held ? `, ${A[a].held} held` : ''}`);
+  for (const [k, v] of Object.entries(held)) console.log(`held: ${k} (${v.reason}). --unhold ${k} to build it.`);
 
   // Fake failures for testing, no model calls: --mock-fail codex:3:1[:limit|transient|auth]
   // = codex's 3rd page fails that way, then the next 1 retry fails too, then it clears.
@@ -315,10 +324,13 @@ async function run() {
     const lines = [`# Batch ${batch}: ${state}`, '', `Updated ${new Date().toISOString()}`, ''];
     lines.push('| Agent | Done | Left | In flight | State |', '|---|---|---|---|---|');
     for (const a of agents) {
-      const st = A[a], left = st.total - st.done, pz = st.paused;
+      const st = A[a], left = st.total - st.done - st.held, pz = st.paused;
       const s = pz ? `paused: ${pz.title} since ${pz.at}${pz.next ? `; next try ${pz.next}` : pz.kind === 'auth' ? (a === 'codex' && process.env.CODEX_AUTH_FILE ? '; resumes when a newer login appears' : '; log in again, then resume') : ''} (tries so far: ${st.polls})` : left ? 'running' : 'finished';
-      lines.push(`| ${a} | ${st.done} | ${left} | ${st.inflight} | ${s} |`);
+      lines.push(`| ${a} | ${st.done} | ${left} | ${st.inflight} | ${s}${st.held ? ` · ${st.held} held` : ''} |`);
     }
+    const hk = Object.entries(held);
+    if (hk.length) lines.push('', '**Held setups** (broke on 2 pages; the rest of the batch keeps going):', ...hk.map(([k, v]) => `- ${k}: ${v.reason} (${v.at}). Resume with \`--unhold ${k}\` to build its pages.`));
+    if (existsSync(join(base, 'MONITOR.md'))) lines.push('', 'Per-page checks: MONITOR.md');
     for (const a of agents) if (A[a].paused) lines.push('', `**${a}: ${A[a].paused.title}** at ${A[a].paused.at} on ${A[a].paused.page}: ${A[a].paused.message || '(no message)'}`);
     if (note) lines.push('', note);
     lines.push('', `Spend so far (Claude Code, API-equivalent, incl. redone attempts): $${spent.toFixed(2)}`);
@@ -363,6 +375,53 @@ async function run() {
     writeStatus('running');
   };
 
+  // Monitor: every finished page is scored right away and checked (src/monitor.mjs).
+  // Results go to monitor.jsonl and MONITOR.md; problems send a notification; a setup that
+  // breaks on 2 pages for one agent is held (its other pages skipped), the rest goes on.
+  const monitorOn = !opt('no-monitor');
+  let monitorChain = Promise.resolve(), browser = null;
+  const installSummary = readJSON(p('results', '_install-check', 'summary.json')) || [];
+  const history = [], brokenCount = {};
+  for (const l of (existsSync(join(base, 'monitor.jsonl')) ? readFileSync(join(base, 'monitor.jsonl'), 'utf8').split('\n') : []).filter(Boolean)) {
+    try { const r = JSON.parse(l); history.push({ setup: r.setup, agent: r.agent, minutes: r.minutes, tokens: r.tokens, cost: r.cost }); } catch {}
+  }
+  const monitorPage = async (c, runDir, d) => {
+    if (!browser) { const { chromium } = await import('playwright'); browser = await chromium.launch(process.env.BENCH_CHROME ? { executablePath: process.env.BENCH_CHROME } : {}); }
+    const { scoreRun } = await import('./score/index.mjs');
+    const brief = loadRunBrief(runDir, c.brief);
+    const s = await scoreRun({ runDir, brief, browser, bench }).catch(e => ({ error: String(e.stack || e) }));
+    if (s.error) writeFileSync(join(runDir, 'score.json'), JSON.stringify(s, null, 2));
+    const key = `${c.agent}__${c.setup.id}`;
+    const installHash = installSummary.find(x => x.setup === (c.agent === 'codex' ? `codex__${c.setup.id}` : c.setup.id))?.hash || null;
+    const setupDef = allSetups.find(x => x.id === c.setup.id) || c.setup;
+    const r = checkPage({ runDir, driver: d, score: s, ctx: { setupDef, agent: c.agent, installHash, history: [...history] } });
+    history.push({ setup: r.setup, agent: r.agent, minutes: r.minutes, tokens: r.tokens, cost: r.cost });
+    const mf = join(base, 'MONITOR.md');
+    if (!existsSync(mf)) writeFileSync(mf, `# Monitor: ${batch}
+
+One line per finished page: OK, or what looks wrong (**BROKEN** = not built or skill not loaded; warn = worth a look; info = recorded only).
+
+`);
+    writeFileSync(join(base, 'monitor.jsonl'), JSON.stringify(r) + '\n', { flag: 'a' });
+    writeFileSync(mf, monitorLine(r) + '\n', { flag: 'a' });
+    const problems = r.issues.filter(i => i.level !== 'info');
+    console.log(`  monitor ${c.run_id}: ${problems.length ? problems.map(i => `${i.level} ${i.code}`).join(', ') : 'OK'}`);
+    if (problems.length) notify(`Slop bench: ${r.broken ? 'BROKEN' : 'check'} ${c.agent} ${c.setup.id}`, problems.map(i => `${i.code}: ${i.msg}`).join('; ').slice(0, 200));
+    if (r.broken && (brokenCount[key] = (brokenCount[key] || 0) + 1) >= 2 && !held[key]) {
+      const reason = `broken on 2 pages (${[...new Set(r.issues.filter(i => i.level === 'broken').map(i => i.code))].join(', ')})`;
+      held[key] = { at: new Date().toISOString(), reason };
+      writeAtomic(heldFile, JSON.stringify(held, null, 2));
+      const st = A[c.agent], before = st.queue.length;
+      st.queue = st.queue.filter(x => x.setup.id !== c.setup.id);
+      st.held += before - st.queue.length;
+      console.log(`HELD ${key}: ${reason}. ${before - st.queue.length} pages skipped; the rest of the batch keeps going.`);
+      writeFileSync(mf, `- **HELD ${key}**: ${reason}. Its remaining pages are skipped; resume with \`--unhold ${key}\`.\n`, { flag: 'a' });
+      notify('Slop bench: setup held', `${key} ${reason}. Rest of ${batch} keeps going.`);
+      writeStatus(agents.some(a => A[a].paused) ? 'paused' : 'running');
+    }
+    wake();
+  };
+
   let wake = () => {};
   const runOne = async (c, { probe = false } = {}) => {
     const st = A[c.agent];
@@ -372,6 +431,7 @@ async function run() {
     prepareWork(runDir, c.brief);
     const attempts = priorAttempts(base, c.run_id);
     const job = jobFor(c, mode);
+    if (mode === 'mock' && list(opt('mock-noskill'))?.includes(`${c.agent}:${c.setup.id}`)) job.mock.fake = 'noskill';
     if (fake && fake.agent === c.agent) {
       if (!fake.fired && st.started === fake.on) { job.mock.fake = fake.kind; fake.fired = true; }
       else if (probe && fake.probes > 0) { job.mock.fake = fake.kind; fake.probes--; }
@@ -395,6 +455,7 @@ async function run() {
     if (!stopping && info) { st.queue.unshift(c); pause(st, c, d, info, probe); }
     else if (!stopping && !REDO.includes(d.status)) {
       st.done++;
+      if (monitorOn) monitorChain = monitorChain.then(() => monitorPage(c, runDir, d)).catch(e => console.log(`monitor error on ${c.run_id}: ${e.message}`));
       if (probe && st.paused) resume(st, c.agent, `${st.paused.title} cleared after ${st.polls + 1} tries`);
       else writeStatus(agents.some(a => A[a].paused) ? 'paused' : 'running');
     } else if (!stopping) st.queue.push(c); // harness error: try again later in this run
@@ -402,7 +463,10 @@ async function run() {
     wake();
   };
 
-  const conc = parseInt(opt('concurrency') || bench.concurrency, 10);
+  const perAgentOpt = opt('per-agent');
+  const perAgent = a => perAgentOpt ? parseInt(perAgentOpt, 10) : bench.concurrency_per_agent?.[a] ?? Infinity;
+  const conc = parseInt(opt('concurrency') || (bench.concurrency_per_agent ? agents.reduce((n, a) => n + perAgent(a), 0) : bench.concurrency), 10);
+  console.log(`concurrency: ${agents.map(a => `${a} ${perAgent(a)}`).join(', ')} (at most ${conc} at once)`);
   const tasks = new Set();
   let rr = 0;
   writeStatus('running');
@@ -418,7 +482,7 @@ async function run() {
       started = false;
       for (let i = 0; i < agents.length; i++) {
         const a = agents[(rr + i) % agents.length], st = A[a];
-        if (!st.queue.length) continue;
+        if (!st.queue.length || st.inflight >= perAgent(a)) continue;
         let probe = false;
         if (st.paused) {
           if (noWait || st.paused.kind === 'auth' || st.probing || st.inflight || Date.now() < st.paused.nextMs) continue;
@@ -439,9 +503,11 @@ async function run() {
     await Promise.race([new Promise(r => { wake = r; }), sleep(Math.max(1000, Math.min(authWatch, nextProbe - Date.now())))]);
   }
   await Promise.all(tasks);
+  await monitorChain;
+  if (browser) await browser.close().catch(() => {});
   for (const [, runDir] of inflight) { const f = join(runDir, 'out', 'driver.json'); const d = readJSON(f); if (d && d.status === 'started') writeAtomic(f, JSON.stringify({ ...d, status: 'interrupted' }, null, 2)); }
 
-  const left = agents.reduce((n, a) => n + A[a].total - A[a].done, 0);
+  const left = agents.reduce((n, a) => n + A[a].total - A[a].done - A[a].held, 0);
   const pausedAgents = agents.filter(a => A[a].paused);
   if (stopping) { writeStatus('interrupted', 'Stopped by a signal or the total cap. Run the resume command to continue.'); process.exitCode = 130; }
   else if (pausedAgents.length) {
