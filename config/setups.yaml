@@ -223,7 +223,11 @@ setups:
       - say: "{{TASK}}"
     status: verify
     codex:
-      unavailable: ccplaybooks installs Claude Code playbooks only (CLAUDE.md or .claude/skills); no Codex path in its README.
+      # Ido, Dec 9: ported. ccplaybooks has no Codex installer; the playbook it writes to
+      # CLAUDE.md (self-contained, no referenced files) is moved to AGENTS.md, the file Codex reads.
+      install:
+        - npx -y ccplaybooks add unslop-ui && mv CLAUDE.md AGENTS.md
+      verify: grep -q "unslop-ui" AGENTS.md && test ! -e CLAUDE.md
 
   - id: frontend-design-deslop
     name: frontend-design-deslop (samber)
