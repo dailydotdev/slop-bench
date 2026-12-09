@@ -1,0 +1,32 @@
+# Runner image: the same for every setup. Built once, then each page runs in a fresh container from it.
+# The Playwright base image already has Node, git, python3 and Chromium with its system libraries and fonts.
+ARG BASE_IMAGE=mcr.microsoft.com/playwright:v1.59.1-noble
+FROM ${BASE_IMAGE}
+
+ARG CLAUDE_CODE_VERSION=2.1.337
+
+# Optional extra CA (only needed behind a TLS-inspecting proxy). Empty by default.
+COPY docker/extra-ca/ /usr/local/share/ca-certificates/extra/
+RUN for f in /usr/local/share/ca-certificates/extra/*.crt; do [ -f "$f" ] && cat "$f" >> /etc/ssl/certs/ca-certificates.crt; done; true
+
+# One stable Chrome path for skills that check their own pages (Hallmark, Impeccable, Taste...).
+RUN ln -s "$(find /ms-playwright -path '*chrome-linux*/chrome' -type f | head -1)" /usr/local/bin/chromium \
+    && /usr/local/bin/chromium --version
+
+RUN npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} && npm cache clean --force
+
+# Non-root user; skills install into this HOME (and global npm into ~/.npm-global).
+RUN useradd -m -s /bin/bash bench
+USER bench
+ENV HOME=/home/bench \
+    NPM_CONFIG_PREFIX=/home/bench/.npm-global \
+    PATH=/home/bench/.npm-global/bin:$PATH \
+    CHROME_PATH=/usr/local/bin/chromium \
+    PUPPETEER_EXECUTABLE_PATH=/usr/local/bin/chromium \
+    PUPPETEER_SKIP_DOWNLOAD=1 \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
+    NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt \
+    DISABLE_AUTOUPDATER=1
+RUN mkdir -p /home/bench/.npm-global /home/bench/.claude \
+    && echo '{"hasCompletedOnboarding": true}' > /home/bench/.claude.json
+WORKDIR /work

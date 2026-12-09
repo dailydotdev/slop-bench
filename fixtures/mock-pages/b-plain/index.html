@@ -1,0 +1,15 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cronwell</title>
+<style>body{margin:0 auto;max-width:720px;padding:40px 20px;font:17px/1.55 Georgia,serif;color:#1d1d1b;background:#f6f3ec}
+h1{font-size:40px;line-height:1.1}code{background:#e9e4d8;padding:2px 5px}label{display:block;margin-top:12px}
+input,textarea{font:inherit;padding:8px;width:100%;box-sizing:border-box}button{margin-top:12px;font:inherit;padding:8px 16px}
+table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ccc;padding:6px;text-align:left}</style></head><body>
+<h1>Know when a scheduled job didn't run.</h1>
+<p>Add <code>curl -fsS https://ping.cronwell.dev/&lt;check-id&gt;</code> to the end of a cron job. If the ping is late, Cronwell emails you, or posts to Slack, Discord or a webhook.</p>
+<form id="signup" method="post" action="/api/signup"><label for="email">Email</label><input id="email" name="email" type="email" required><button type="submit">Create a free account</button></form>
+<h2>Plans</h2><table><tr><th>Free</th><td>20 checks, 7 days of history</td></tr><tr><th>Pro, $12 per month</th><td>200 checks, 90 days</td></tr><tr><th>Team, $49 per month</th><td>1,000 checks, 1 year, SSO</td></tr></table>
+<p><a href="/signup?plan=free">Start free</a> · <a href="/signup?plan=pro">Try Pro</a> · <a href="/signup?plan=team">Choose Team</a></p>
+<form id="contact" method="post" action="/api/contact"><label for="n">Name</label><input id="n" name="name"><label for="e2">Email</label><input id="e2" name="email" type="email"><label for="m">Message</label><textarea id="m" name="message"></textarea><button type="submit">Send</button></form>
+<script>for(const f of document.forms){f.addEventListener('submit',async e=>{e.preventDefault();const data=Object.fromEntries(new FormData(f));const r=await fetch(f.getAttribute('action'),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(data)});if(r.ok)f.insertAdjacentHTML('afterend','<p>Sent.</p>');});}</script>
+<p>Made by three people in Lisbon. Data stays in Frankfurt.</p>
+</body></html>

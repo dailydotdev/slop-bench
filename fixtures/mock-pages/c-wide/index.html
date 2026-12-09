@@ -1,0 +1,10 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>Cronwell dashboard</title>
+<style>body{font-family:system-ui;margin:0}.wrap{width:1280px;padding:24px}table{width:100%}img{width:40px}
+.kpi{display:inline-block;width:280px;padding:16px;margin:8px;border-radius:12px;box-shadow:0 4px 24px rgba(0,0,0,.08)}</style></head><body><div class="wrap">
+<img src="avatar.png"><h1>Good morning, Alex 👋</h1>
+<div class="kpi">Uptime<br><b>99.87%</b></div><div class="kpi">Checks<br><b>12</b></div><div class="kpi">Incidents this week<br><b>3</b></div><div class="kpi">MTTR<br><b>14 min</b></div>
+<table><tr><th>Name</th><th>Status</th></tr><tr><td>nightly-db-backup</td><td style="color:#aaa">up</td></tr><tr><td>email-digest-sender</td><td>down</td></tr></table>
+<button onclick="document.getElementById('dlg').showModal()">+ Add check</button>
+<dialog id="dlg"><form method="dialog"><input placeholder="Name" name="name"><input placeholder="Cron schedule" name="schedule"><input type="number" name="grace_minutes"><button>Create</button></form></dialog>
+</div></body></html>

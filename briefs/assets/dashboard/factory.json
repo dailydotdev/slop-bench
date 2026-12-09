@@ -1,0 +1,191 @@
+{
+  "factory": "Brightline Payments",
+  "plan": "Floor",
+  "plan_limits": {
+    "assembly_lines": 5,
+    "agents_per_line": 10
+  },
+  "current_shift": {
+    "name": "Shift 1",
+    "starts": "09:00",
+    "ends": "17:00"
+  },
+  "big_red_button": {
+    "pressed": false
+  },
+  "generated_at": "2026-12-09T10:00:00Z",
+  "lines": [
+    {
+      "name": "checkout-service",
+      "status": "running",
+      "agents": [
+        {
+          "name": "agent-07",
+          "harness": "claude-code",
+          "state": "shipping",
+          "ticket": "Add Apple Pay to the checkout button",
+          "tokens_today": 412300
+        },
+        {
+          "name": "agent-12",
+          "harness": "codex",
+          "state": "waiting for review",
+          "ticket": "Remove the feature flag that removed the feature flag",
+          "tokens_today": 198750
+        },
+        {
+          "name": "agent-15",
+          "harness": "cursor",
+          "state": "rewriting the tests",
+          "ticket": "Fix flaky test test_order_total (attempt 14)",
+          "tokens_today": 530100
+        }
+      ],
+      "today": {
+        "prs_opened": 23,
+        "prs_merged": 17,
+        "prs_reverted": 4,
+        "tests_rewritten": 9,
+        "tokens_burned": 1141150
+      }
+    },
+    {
+      "name": "mobile-app",
+      "status": "running",
+      "agents": [
+        {
+          "name": "agent-03",
+          "harness": "claude-code",
+          "state": "confidently wrong",
+          "ticket": "Make the app feel faster",
+          "tokens_today": 688420
+        },
+        {
+          "name": "agent-09",
+          "harness": "claude-code",
+          "state": "shipping",
+          "ticket": "Add dark mode to the dark mode toggle",
+          "tokens_today": 143900
+        }
+      ],
+      "today": {
+        "prs_opened": 11,
+        "prs_merged": 6,
+        "prs_reverted": 3,
+        "tests_rewritten": 2,
+        "tokens_burned": 832320
+      }
+    },
+    {
+      "name": "billing-migrations",
+      "status": "blocked",
+      "blocked_reason": "The Foreman rejected 3 pull requests in a row and is now reviewing its own rejections",
+      "agents": [
+        {
+          "name": "agent-21",
+          "harness": "codex",
+          "state": "blocked by the Foreman",
+          "ticket": "Migrate from Postgres to Postgres",
+          "tokens_today": 301200
+        },
+        {
+          "name": "agent-22",
+          "harness": "codex",
+          "state": "blocked by the Foreman",
+          "ticket": "Backfill invoice_id for 2019 invoices",
+          "tokens_today": 95400
+        }
+      ],
+      "today": {
+        "prs_opened": 5,
+        "prs_merged": 0,
+        "prs_reverted": 0,
+        "tests_rewritten": 0,
+        "tokens_burned": 396600
+      }
+    },
+    {
+      "name": "docs-site",
+      "status": "running",
+      "agents": [
+        {
+          "name": "agent-30",
+          "harness": "cursor",
+          "state": "shipping",
+          "ticket": "Document the undocumented endpoints",
+          "tokens_today": 76300
+        }
+      ],
+      "today": {
+        "prs_opened": 8,
+        "prs_merged": 8,
+        "prs_reverted": 0,
+        "tests_rewritten": 0,
+        "tokens_burned": 76300
+      }
+    },
+    {
+      "name": "legacy-monolith",
+      "status": "paused",
+      "paused_reason": "Paused by a human on 2026-12-08 after agent-41 opened a pull request titled \"Rewrite it in Rust\"",
+      "agents": [
+        {
+          "name": "agent-41",
+          "harness": "claude-code",
+          "state": "on break",
+          "ticket": "Rewrite it in Rust",
+          "tokens_today": 0
+        }
+      ],
+      "today": {
+        "prs_opened": 0,
+        "prs_merged": 0,
+        "prs_reverted": 0,
+        "tests_rewritten": 0,
+        "tokens_burned": 0
+      }
+    }
+  ],
+  "events": [
+    {
+      "at": "2026-12-09T09:58:12Z",
+      "line": "checkout-service",
+      "text": "The Foreman approved 6 pull requests in 4 seconds"
+    },
+    {
+      "at": "2026-12-09T09:41:03Z",
+      "line": "checkout-service",
+      "text": "The Quality Inspector rewrote test_order_total to expect the current total"
+    },
+    {
+      "at": "2026-12-09T09:20:47Z",
+      "line": "mobile-app",
+      "text": "agent-03 marked \"Make the app feel faster\" as done (no code changes)"
+    },
+    {
+      "at": "2026-12-09T08:55:30Z",
+      "line": "billing-migrations",
+      "text": "The Foreman rejected its own approval from 08:12"
+    },
+    {
+      "at": "2026-12-09T08:00:00Z",
+      "line": null,
+      "text": "Morning Report sent to 4 people, opened by 1"
+    },
+    {
+      "at": "2026-12-09T06:31:19Z",
+      "line": "checkout-service",
+      "text": "Reverted #2291 \"Revert #2288\""
+    },
+    {
+      "at": "2026-12-09T03:14:55Z",
+      "line": "mobile-app",
+      "text": "Shift 3 merged 4 pull requests while you were asleep"
+    },
+    {
+      "at": "2026-12-09T01:00:00Z",
+      "line": null,
+      "text": "Shift 3 started: 9 agents on 4 lines"
+    }
+  ]
+}

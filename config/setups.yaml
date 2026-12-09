@@ -1,0 +1,275 @@
+# The 20 setups. Each one is installed in a fresh container the way its README says,
+# then driven by a short script of turns taken from its getting-started steps.
+#
+# Fields
+#   install       shell lines run inside the container before the agent starts (cwd = project)
+#   verify        shell test that must pass after install, or the run is marked install-failed
+#   files         files written into the project before the agent starts
+#   script        turns, in order. `say` is the message; {{TASK}} = prompts/task.md
+#                 `answers` = fixed replies used when that turn ends with a question
+#   source        repo whose HEAD commit is recorded in the batch lock file
+#   status        pilot | ready | verify   (verify = install or script not confirmed yet)
+#   script_review who signed off on the script (Ido reviews every one before a paid run)
+#
+# Rules that hold for every setup (README "Fairness"):
+#   same model, effort, Claude Code version, brief, task text and default follow-up answer;
+#   the AskUserQuestion tool is off for everyone so questions arrive as text we can answer;
+#   no setup of our own enters (Ido, Dec 9).
+
+defaults:
+  followup: prompts/followup-default.md
+
+setups:
+
+  # ---------- controls ----------
+  - id: no-skill
+    name: No skill
+    kind: control
+    install: []
+    script:
+      - say: "{{TASK}}"
+    status: pilot
+    script_review: pending
+
+  - id: one-line-prompt
+    name: One-line prompt (@luinlee)
+    kind: control
+    source_url: https://x.com/luinlee/status/2113085361836744764
+    notes: The post says to put this line in AGENTS.md. Claude Code reads CLAUDE.md, so it goes there.
+    install: []
+    files:
+      CLAUDE.md: |
+        Avoid unnecessary secondary labels and descriptions. Let the layout do the explaining.
+    script:
+      - say: "{{TASK}}"
+    status: pilot
+    script_review: pending
+
+  # ---------- pilot skills ----------
+  - id: hallmark
+    name: Hallmark
+    kind: skill
+    source: https://github.com/Nutlope/hallmark
+    install:
+      - npx -y skills@1.10.1 add nutlope/hallmark -g --agent claude-code -y
+      - npm i -g puppeteer-core      # README: browser checks need puppeteer-core and Chrome (Chrome is in the image)
+    verify: test -f "$HOME/.claude/skills/hallmark/SKILL.md"
+    script:
+      # README: "/hallmark <prompt>". Its step 1 asks once for material, audience, use and tone;
+      # the brief already gives material, audience and the action, so the scripted reply covers
+      # the rest with Hallmark's own documented "go ahead".
+      - say: "/hallmark {{TASK}}"
+        answers:
+          - "Everything I have is in BRIEF.md: no screenshots, photos, logos or quotes beyond it. Go ahead."
+          - "Go ahead with what you recommend and finish the page."
+    status: pilot
+    script_review: pending
+
+  - id: impeccable
+    name: Impeccable
+    kind: skill
+    source: https://github.com/pbakaus/impeccable
+    install:
+      # README: "npx impeccable install", accept the design hook. Non-interactive form from `install --help`.
+      - npx -y impeccable@4.13.2 install -y --providers=claude --scope=global
+    verify: test -f "$HOME/.claude/skills/impeccable/SKILL.md"
+    script:
+      # README getting started: run `/impeccable init` once per project, then name a command and a target.
+      # init asks only what it can't infer (users, stack, platform); these are the fixed answers.
+      - say: "/impeccable init"
+        answers:
+          - >-
+            The product, audience and facts are all in BRIEF.md. Platform: web.
+            Stack: plain static HTML, CSS and JS in ./site, no build step; any static host.
+            No brand assets, logos, testimonials, customer names or other proof beyond BRIEF.md.
+            Accessibility: WCAG 2.2 AA.
+          - "That's everything I know. Write PRODUCT.md with what you have."
+      - say: "/impeccable {{TASK}}"
+        answers:
+          - "Go ahead with what you recommend and finish the page."
+    status: pilot
+    script_review: pending
+
+  # ---------- full run (install commands from the brief's tool inventory) ----------
+  - id: taste-skill
+    name: Taste Skill
+    kind: skill
+    source: https://github.com/Leonxlnx/taste-skill
+    install:
+      - npx -y skills@1.10.1 add Leonxlnx/taste-skill -g --agent claude-code -y
+    verify: test -f "$HOME/.claude/skills/design-taste-frontend/SKILL.md"   # installs as design-taste-frontend (tasteskill 2.5.1)
+    script:
+      - say: "/design-taste-frontend {{TASK}}"   # TODO: confirm against README
+    status: verify
+
+  - id: frontend-design
+    name: Anthropic frontend-design
+    kind: skill
+    source: https://github.com/anthropics/claude-plugins-official
+    install:
+      - npx -y skills@1.10.1 add https://github.com/anthropics/claude-plugins-official --skill frontend-design -g --agent claude-code -y
+    verify: test -f "$HOME/.claude/skills/frontend-design/SKILL.md"
+    script:
+      - say: "/frontend-design {{TASK}}"
+    status: verify
+
+  - id: ui-ux-pro-max
+    name: UI UX Pro Max
+    kind: skill
+    source: https://github.com/nextlevelbuilder/ui-ux-pro-max-skill
+    install:
+      - npm i -g ui-ux-pro-max-cli
+      - uipro init --ai claude
+    verify: ls -a . "$HOME/.claude" | grep -qi -e skills -e claude
+    script:
+      - say: "{{TASK}}"          # TODO: README invocation
+    status: verify
+
+  - id: emil-kowalski
+    name: Emil Kowalski's skills
+    kind: skill
+    source: https://github.com/emilkowalski/skills
+    install:
+      - npx -y skills@1.10.1 add emilkowalski/skills -g --agent claude-code -y
+    verify: test -d "$HOME/.claude/skills"
+    script:
+      - say: "{{TASK}}"          # TODO: which skill the README says to use for a new page
+    status: verify
+
+  - id: unslop-heydamir
+    name: unslop (heydamir)
+    kind: plugin
+    source: https://github.com/heydamir/unslop
+    install:
+      - claude plugin marketplace add heydamir/unslop
+      - claude plugin install unslop@heydamir
+    verify: claude plugin list 2>/dev/null | grep -qi unslop
+    script:
+      - say: "{{TASK}}"          # TODO: README invocation
+    status: verify
+
+  - id: unslop-ui
+    name: Unslop UI playbook
+    kind: skill
+    source: https://github.com/JCarterJohnson/vibecoded-design-tells
+    install:
+      - npx -y ccplaybooks add unslop-ui
+    verify: ls -a . | grep -qi -e claude -e unslop
+    script:
+      - say: "{{TASK}}"
+    status: verify
+
+  - id: frontend-design-deslop
+    name: frontend-design-deslop (samber)
+    kind: skill
+    source: https://github.com/samber/cc-skills
+    install:
+      - npx -y skills@1.10.1 add https://github.com/samber/cc-skills --skill frontend-design-deslop -g --agent claude-code -y
+    verify: test -d "$HOME/.claude/skills/frontend-design-deslop"
+    script:
+      - say: "/frontend-design-deslop {{TASK}}"
+    status: verify
+
+  - id: refero
+    name: Refero skill
+    kind: skill
+    source: https://github.com/referodesign/refero_skill
+    notes: The live MCP research needs a paid Refero plan; the free skill runs without it.
+    install:
+      - npx -y skills@1.10.1 add https://github.com/referodesign/refero_skill --skill refero-design -g --agent claude-code -y
+    verify: test -d "$HOME/.claude/skills/refero-design"
+    script:
+      - say: "/refero-design {{TASK}}"
+    status: verify
+
+  - id: tastemaker
+    name: tastemaker
+    kind: skill
+    source: https://github.com/codeswithroh/tastemaker
+    install:
+      - npx -y skills@1.10.1 add https://github.com/codeswithroh/tastemaker --skill tastemaker -g --agent claude-code -y
+    verify: test -d "$HOME/.claude/skills/tastemaker"
+    script:
+      - say: "/tastemaker {{TASK}}"
+    status: verify
+
+  - id: ux-skill
+    name: ux-skill (Laith0003)
+    kind: skill
+    source: https://github.com/Laith0003/ux-skill
+    install: []                  # TODO: README install
+    script:
+      - say: "{{TASK}}"
+    status: verify
+
+  - id: ui-skills
+    name: ui-skills (ibelick)
+    kind: skill
+    source: https://github.com/ibelick/ui-skills
+    install:
+      - npx -y ui-skills start   # TODO: confirm non-interactive
+    script:
+      - say: "{{TASK}}"
+    status: verify
+
+  - id: anti-ui-slop
+    name: anti-ui-slop (UIZZE)
+    kind: skill
+    source: https://github.com/github/awesome-copilot
+    install:
+      - npx -y skills@1.10.1 add https://github.com/github/awesome-copilot --skill anti-ui-slop -g --agent claude-code -y
+    verify: test -d "$HOME/.claude/skills/anti-ui-slop"
+    script:
+      - say: "/anti-ui-slop {{TASK}}"
+    status: verify
+
+  - id: huashu-design
+    name: huashu-design
+    kind: skill
+    source: https://github.com/alchaincyf/huashu-design
+    install: []                  # TODO: README install
+    script:
+      - say: "{{TASK}}"
+    status: verify
+
+  - id: awesome-design-md
+    name: DESIGN.md from awesome-design-md
+    kind: design-file
+    source: https://github.com/VoltAgent/awesome-design-md
+    notes: Open decision. Which DESIGN.md? Copying one brand's file makes pages look like that brand.
+    install: []
+    script:
+      - say: "{{TASK}}"
+    status: verify
+
+  - id: google-design-md
+    name: Google DESIGN.md spec
+    kind: design-file
+    source: https://github.com/google-labs-code/design.md
+    notes: Open decision. The spec is a format, not a design; decide what the agent is asked to do with it.
+    install: []
+    script:
+      - say: "{{TASK}}"
+    status: verify
+
+  - id: modern-web-guidance
+    name: Google Modern Web Guidance
+    kind: skill
+    source_url: https://developer.chrome.com/docs/modern-web-guidance/get-started
+    notes: Took the "our own prompt" slot (Dec 9). Surfaced by the daily.dev ui-design feed on Dec 8.
+    install: []                  # TODO: from the get-started page
+    script:
+      - say: "{{TASK}}"
+    status: verify
+
+  # ---------- candidates (not in the 20 yet) ----------
+  - id: extract-taste
+    name: extract-taste (ibelick)
+    kind: skill
+    source: https://github.com/ibelick/skills
+    notes: Candidate found on daily.dev Dec 9. It extracts tokens from a real site, so it needs a reference URL.
+    install:
+      - npx -y skills@1.10.1 add ibelick/skills --skill extract-taste -g --agent claude-code -y
+    script:
+      - say: "{{TASK}}"
+    status: candidate

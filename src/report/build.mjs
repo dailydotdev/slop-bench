@@ -1,0 +1,174 @@
+// Builds results/<batch>/report/: pages.csv (one row per page), setups.csv (the ranking),
+// tells.csv (which Slop Cop patterns each setup leaves behind) and index.html (ranking + wall).
+
+import { readdirSync, readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { p } from '../lib/config.mjs';
+
+const readJSON = f => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return null; } };
+const median = a => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+const pct = (n, d) => (d ? Math.round((100 * n) / d) : null);
+const csv = rows => {
+  const cols = Object.keys(rows[0] || {});
+  const esc = v => (v === null || v === undefined ? '' : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
+  return [cols.join(','), ...rows.map(r => cols.map(c => esc(r[c])).join(','))].join('\n') + '\n';
+};
+
+// 95% bootstrap interval of the median, seeded so the report is reproducible.
+function bootstrapCI(values, iters = 2000) {
+  if (values.length < 2) return [values[0] ?? null, values[0] ?? null];
+  let seed = 12345;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+  const meds = [];
+  for (let i = 0; i < iters; i++) meds.push(median(values.map(() => values[Math.floor(rnd() * values.length)])));
+  meds.sort((a, b) => a - b);
+  return [meds[Math.floor(iters * 0.025)], meds[Math.floor(iters * 0.975)]];
+}
+
+function loadHype() {
+  const f = p('config', 'hype.csv');
+  if (!existsSync(f)) return {};
+  const [head, ...lines] = readFileSync(f, 'utf8').trim().split('\n');
+  const cols = head.split(',');
+  const out = {};
+  for (const l of lines) { const v = l.split(','); const r = Object.fromEntries(cols.map((c, i) => [c, v[i]])); out[r.setup_id] = r; }
+  return out;
+}
+
+export function buildReport(batch, { bench, setups, briefs }) {
+  if (!batch) throw new Error('--batch NAME is required');
+  const base = p('results', batch);
+  const runsDir = join(base, 'runs');
+  const rows = [];
+  for (const id of readdirSync(runsDir).sort()) {
+    const [setup, brief, r] = id.split('__');
+    const d = readJSON(join(runsDir, id, 'out', 'driver.json')) || {};
+    const s = readJSON(join(runsDir, id, 'score.json')) || {};
+    const inv = s.invented || {};
+    rows.push({
+      run_id: id, setup, brief, run: r?.replace('r', ''),
+      status: d.status || 'missing',
+      built: !!s.built,
+      cost_usd: +(d.totals?.cost_usd || 0).toFixed(4),
+      agent_minutes: +((d.totals?.agent_ms || 0) / 60000).toFixed(2),
+      wall_minutes: +((d.wall_ms || 0) / 60000).toFixed(2),
+      turns: d.turns?.length || 0,
+      followups: d.followups_used || 0,
+      model_turns: d.totals?.model_turns || 0,
+      input_tokens: d.totals?.input_tokens || 0,
+      output_tokens: d.totals?.output_tokens || 0,
+      cache_read_tokens: d.totals?.cache_read_tokens || 0,
+      slopcop_score: s.slopcop?.score ?? null,
+      slopcop_flagged: s.slopcop?.flagged ?? null,
+      slopcop_patterns: (s.slopcop?.patterns || []).join(' '),
+      invented_social_proof: inv.social_proof_flags ?? null,
+      invented_numbers: inv.numbers_not_in_brief ?? null,
+      forms_expected: s.forms?.expected ?? null,
+      forms_sent: s.forms?.sent ?? null,
+      forms_fake_success: s.forms?.fake_success ?? null,
+      links_missing: (s.forms?.links_missing || []).join(' '),
+      works: s.forms?.works ?? null,
+      axe_violations: s.axe?.violations ?? null,
+      axe_serious: s.axe ? (s.axe.by_impact?.serious || 0) + (s.axe.by_impact?.critical || 0) : null,
+      phone_overflow: s.layout?.phone_overflow ?? null,
+      console_errors: s.console_errors ?? null,
+      installed_hash: d.installed_hash || '',
+    });
+  }
+
+  const hype = loadHype();
+  const bySetup = {};
+  for (const r of rows) (bySetup[r.setup] ||= []).push(r);
+  const summary = Object.entries(bySetup).map(([id, rs]) => {
+    const built = rs.filter(r => r.built);
+    const sc = built.map(r => r.slopcop_score).filter(v => v !== null);
+    const [lo, hi] = bootstrapCI(sc);
+    const h = hype[id] || {};
+    return {
+      setup: id,
+      name: setups.find(s => s.id === id)?.name || id,
+      pages: rs.length,
+      built_pct: pct(built.length, rs.length),
+      slopcop_median: median(sc),
+      slopcop_ci_low: lo, slopcop_ci_high: hi,
+      slopcop_best: sc.length ? Math.min(...sc) : null,
+      slopcop_worst: sc.length ? Math.max(...sc) : null,
+      invented_pct: pct(built.filter(r => (r.invented_social_proof || 0) > 0).length, built.length),
+      invented_numbers_median: median(built.map(r => r.invented_numbers).filter(v => v !== null)),
+      works_pct: pct(built.filter(r => r.works).length, built.length),
+      axe_median: median(built.map(r => r.axe_violations).filter(v => v !== null)),
+      phone_broken_pct: pct(built.filter(r => r.phone_overflow).length, built.length),
+      cost_median: median(rs.map(r => r.cost_usd)),
+      cost_total: +rs.reduce((a, r) => a + r.cost_usd, 0).toFixed(2),
+      minutes_median: median(rs.map(r => r.wall_minutes)),
+      dailydev_posts_90d: h.dailydev_posts_90d ?? '',
+      dailydev_upvotes_90d: h.dailydev_upvotes_90d ?? '',
+    };
+  });
+  // Rank: lower Slop Cop median is better. A setup whose interval overlaps the one above it is marked as a tie.
+  summary.sort((a, b) => (a.slopcop_median ?? 999) - (b.slopcop_median ?? 999));
+  summary.forEach((s, i) => {
+    const prev = summary[i - 1];
+    s.rank = i + 1;
+    s.tie_with_above = !!(prev && prev.slopcop_ci_high !== null && s.slopcop_ci_low !== null && s.slopcop_ci_low <= prev.slopcop_ci_high);
+  });
+
+  // Tells: share of each setup's pages that trigger each Slop Cop pattern.
+  const patterns = [...new Set(rows.flatMap(r => r.slopcop_patterns.split(' ').filter(Boolean)))].sort();
+  const tells = summary.map(s => {
+    const built = bySetup[s.setup].filter(r => r.built);
+    const row = { setup: s.setup };
+    for (const pat of patterns) row[pat] = pct(built.filter(r => r.slopcop_patterns.split(' ').includes(pat)).length, built.length);
+    return row;
+  });
+
+  const out = join(base, 'report');
+  mkdirSync(out, { recursive: true });
+  writeFileSync(join(out, 'pages.csv'), csv(rows));
+  writeFileSync(join(out, 'setups.csv'), csv(summary));
+  if (tells.length && patterns.length) writeFileSync(join(out, 'tells.csv'), csv(tells));
+  writeFileSync(join(out, 'index.html'), html(batch, summary, rows, patterns, tells, readJSON(join(base, 'lock.json'))));
+  console.log(`report: results/${batch}/report/index.html (${rows.length} pages, ${summary.length} setups)`);
+  for (const s of summary) console.log(`  ${s.rank}. ${s.setup}${s.tie_with_above ? ' (tie)' : ''}: slopcop ${s.slopcop_median} [${s.slopcop_ci_low}-${s.slopcop_ci_high}], invented ${s.invented_pct}%, works ${s.works_pct}%, cost $${s.cost_median}`);
+}
+
+const e = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+function html(batch, summary, rows, patterns, tells, lock) {
+  const color = v => (v === null ? '#999' : v <= 15 ? '#2f7d4f' : v <= 35 ? '#b7791f' : '#b42318');
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${e(batch)}: results</title>
+<style>
+body{font:14px/1.45 system-ui,sans-serif;margin:24px;color:#1b1b1b;background:#fafaf7}
+h1{font-size:22px}h2{font-size:17px;margin-top:32px}
+table{border-collapse:collapse;background:#fff}th,td{padding:6px 10px;border-bottom:1px solid #e5e5e0;text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}th{font-weight:600;background:#f1f1ec;position:sticky;top:0}
+.muted{color:#666}.tie{font-size:12px;color:#666}
+.wall{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;margin-top:12px}
+.tile{background:#fff;border:3px solid #ccc;border-radius:6px;overflow:hidden;font-size:12px}
+.tile img{width:100%;height:160px;object-fit:cover;object-position:top;display:block}
+.tile div{padding:6px 8px}
+select{font:inherit;margin-right:8px}
+</style></head><body>
+<h1>${e(batch)}</h1>
+<p class="muted">Model ${e(lock?.model)} at ${e(lock?.effort)} effort · Claude Code ${e(lock?.claude_code_version)} · Slop Cop ${e(String(lock?.design_slop_cop || '').slice(0, 7))} · ${rows.length} pages · Slop Cop score: lower is better.</p>
+<h2>Ranking</h2>
+<table><tr><th>#</th><th>Setup</th><th>Slop Cop median</th><th>95% interval</th><th>Best / worst</th><th>Invents social proof</th><th>Unknown numbers (median)</th><th>Page works</th><th>Phone layout broken</th><th>axe violations</th><th>Cost per page</th><th>Minutes</th><th>daily.dev posts / upvotes (90 days)</th></tr>
+${summary.map(s => `<tr><td>${s.rank}${s.tie_with_above ? ' <span class="tie">tie</span>' : ''}</td><td style="text-align:left">${e(s.name)}</td><td>${s.slopcop_median ?? '–'}</td><td>${s.slopcop_ci_low ?? '–'}–${s.slopcop_ci_high ?? '–'}</td><td>${s.slopcop_best ?? '–'} / ${s.slopcop_worst ?? '–'}</td><td>${s.invented_pct ?? '–'}%</td><td>${s.invented_numbers_median ?? '–'}</td><td>${s.works_pct ?? '–'}%</td><td>${s.phone_broken_pct ?? '–'}%</td><td>${s.axe_median ?? '–'}</td><td>$${s.cost_median?.toFixed?.(2) ?? '–'}</td><td>${s.minutes_median ?? '–'}</td><td>${e(s.dailydev_posts_90d) || '–'} / ${e(s.dailydev_upvotes_90d) || '–'}</td></tr>`).join('\n')}
+</table>
+${patterns.length ? `<h2>Tells each setup leaves (share of its pages)</h2>
+<table><tr><th>Setup</th>${patterns.map(x => `<th>${e(x)}</th>`).join('')}</tr>
+${tells.map(t => `<tr><td>${e(t.setup)}</td>${patterns.map(x => `<td>${t[x] === null || t[x] === undefined ? '–' : t[x] + '%'}</td>`).join('')}</tr>`).join('\n')}</table>` : ''}
+<h2>The wall</h2>
+<select id="fs"><option value="">All setups</option>${summary.map(s => `<option>${e(s.setup)}</option>`).join('')}</select>
+<select id="fb"><option value="">All briefs</option>${[...new Set(rows.map(r => r.brief))].map(b => `<option>${e(b)}</option>`).join('')}</select>
+<div class="wall" id="wall">
+${rows.filter(r => r.built).map(r => `<a class="tile" data-s="${e(r.setup)}" data-b="${e(r.brief)}" href="../runs/${e(r.run_id)}/shots/1440.png" style="border-color:${color(r.slopcop_score)}"><img loading="lazy" src="../runs/${e(r.run_id)}/shots/1440-fold.png" alt="${e(r.setup)} ${e(r.brief)} run ${e(r.run)}"><div>${e(r.setup)} · ${e(r.brief)} · r${e(r.run)}<br>Slop Cop ${r.slopcop_score ?? '–'} · invented ${r.invented_social_proof ?? '–'} · forms ${r.forms_sent ?? '–'}/${r.forms_expected ?? '–'}</div></a>`).join('\n')}
+</div>
+<script>
+const fs=document.getElementById('fs'),fb=document.getElementById('fb');
+function f(){for(const t of document.querySelectorAll('.tile')){t.style.display=(!fs.value||t.dataset.s===fs.value)&&(!fb.value||t.dataset.b===fb.value)?'':'none';}}
+fs.onchange=fb.onchange=f;
+</script>
+</body></html>`;
+}

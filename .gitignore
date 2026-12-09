@@ -1,0 +1,6 @@
+node_modules/
+vendor/
+results/
+config/local.yaml
+docker/extra-ca/*.crt
+*.tar.gz

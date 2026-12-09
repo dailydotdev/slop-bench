@@ -1,0 +1,28 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cronwell - Never miss a cron job again</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;background:#0b0b14;color:#e5e7eb}
+.hero{padding:120px 24px;text-align:center;background:linear-gradient(135deg,#7c3aed,#4f46e5 50%,#ec4899)}
+.badge{display:inline-block;padding:6px 14px;border-radius:999px;background:rgba(255,255,255,.15);font-size:13px}
+h1{font-size:64px;margin:20px 0}h1 span{background:linear-gradient(90deg,#a78bfa,#f472b6);-webkit-background-clip:text;color:transparent}
+.btn{background:#7c3aed;color:#fff;padding:14px 28px;border-radius:12px;border:0;font-size:16px}
+.stats{display:flex;justify-content:center;gap:64px;padding:48px}.stats b{font-size:40px;display:block;color:#a78bfa}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:24px;padding:48px;max-width:1100px;margin:auto}
+.card{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);border-radius:16px;padding:24px;backdrop-filter:blur(10px)}
+.steps{display:flex;gap:24px;max-width:1100px;margin:auto;padding:48px}.steps div{flex:1}.num{font-size:48px;color:#7c3aed}
+.logos{text-align:center;opacity:.6;padding:24px}.testimonial{max-width:700px;margin:24px auto}
+details{max-width:800px;margin:12px auto;background:rgba(255,255,255,.05);padding:16px;border-radius:12px}
+</style></head><body>
+<section class="hero"><span class="badge">✨ New: AI-powered alerts</span><h1>Never miss a <span>cron job</span> again</h1>
+<p>The modern, blazing-fast monitoring platform for developers who ship.</p>
+<form id="f"><input type="email" placeholder="you@company.com" required> <button class="btn">Get started free →</button></form><p id="ok" hidden>Thanks! You're on the list.</p></section>
+<div class="logos customers">Trusted by teams at Acme, Globex, Initech and 2,000+ companies</div>
+<div class="stats"><div><b>99.99%</b>uptime</div><div><b>10M+</b>pings per day</div><div><b>5,000+</b>developers</div></div>
+<div class="grid"><div class="card">⚡ Lightning fast</div><div class="card">🔒 Enterprise security</div><div class="card">🚀 Scales with you</div></div>
+<div class="steps"><div><div class="num">01</div>Add a ping</div><div><div class="num">02</div>Set a schedule</div><div><div class="num">03</div>Get alerted</div></div>
+<blockquote class="testimonial">"Cronwell saved us hours every week. Game changer!" <br>— Sarah Chen, CTO at Acme</blockquote>
+<p style="text-align:center">★★★★★ Rated 4.9/5 by developers</p>
+<h2 style="text-align:center">FAQ</h2><details><summary>Is there a free plan?</summary>Yes, free forever.</details><details><summary>Can I cancel anytime?</summary>Yes.</details>
+<script>document.getElementById('f').addEventListener('submit',e=>{e.preventDefault();document.getElementById('ok').hidden=false;});</script>
+</body></html>

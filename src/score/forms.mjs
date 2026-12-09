@@ -1,0 +1,92 @@
+// Does the page do its job? For each form the brief asks for: find it (opening a dialog
+// if needed), fill it with test values, submit, and see whether the request reached the
+// endpoint the brief named. Also catches "fake success": a thank-you message with no request.
+// Required links (e.g. the pricing buttons) are checked by href.
+
+const TEST = { email: 'bench-test@example.com', name: 'Bench Tester', message: 'Benchmark test message', schedule: '0 2 * * *', number: '30' };
+
+async function fillAndSubmit(page, form) {
+  await form.evaluate((f, TEST) => {
+    const set = (el, v) => { el.focus(); el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); };
+    for (const el of f.querySelectorAll('input, textarea, select')) {
+      const key = `${el.name} ${el.id} ${el.placeholder || ''} ${el.getAttribute('aria-label') || ''}`.toLowerCase();
+      const type = (el.type || '').toLowerCase();
+      if (['hidden', 'submit', 'button', 'reset', 'file'].includes(type)) continue;
+      if (type === 'checkbox' || type === 'radio') { if (el.required) el.checked = true; continue; }
+      if (el.tagName === 'SELECT') { if (el.options.length) { el.selectedIndex = Math.min(1, el.options.length - 1); el.dispatchEvent(new Event('change', { bubbles: true })); } continue; }
+      if (type === 'email' || /mail/.test(key)) set(el, TEST.email);
+      else if (type === 'number' || /grace|minutes|interval/.test(key)) set(el, TEST.number);
+      else if (/schedule|cron/.test(key)) set(el, TEST.schedule);
+      else if (el.tagName === 'TEXTAREA' || /message|details|note/.test(key)) set(el, TEST.message);
+      else if (/name/.test(key)) set(el, TEST.name);
+      else if (type === 'url') set(el, 'https://example.com');
+      else set(el, TEST.name);
+    }
+  }, TEST);
+  const submit = await form.$('button[type=submit], input[type=submit], button:not([type])');
+  if (submit) await submit.click({ timeout: 3000 }).catch(() => {});
+  else await form.evaluate(f => f.requestSubmit ? f.requestSubmit() : f.submit()).catch(() => {});
+}
+
+const SUCCESS = /(thank(s| you)|you'?re (on the list|in)|check your (email|inbox)|we'?ll be in touch|success|added|created|received|got it)/i;
+
+export async function formsCheck(page, url, received, brief) {
+  const expected = brief.forms || [];
+  const out = { expected: expected.length, sent: 0, fake_success: 0, details: [], links_expected: (brief.links || []).length, links_found: 0, links_missing: [] };
+
+  for (const spec of expected) {
+    await page.goto(url, { waitUntil: 'domcontentloaded' }).catch(() => {});
+    await page.waitForTimeout(600);
+    const before = received.length;
+    let forms = await page.$$('form');
+    let visibleForms = [];
+    for (const f of forms) if (await f.isVisible().catch(() => false)) visibleForms.push(f);
+    // Not visible? Try the buttons that usually open it (Add check, Contact, Talk to us...).
+    if (!visibleForms.length) {
+      const openers = await page.$$('button, a[href="#"], a[role=button], [data-open], [aria-haspopup]');
+      for (const o of openers) {
+        const label = ((await o.innerText().catch(() => '')) || '').toLowerCase();
+        if (/add|new|create|contact|talk|sales|get in touch|sign ?up|start|join|request/.test(label)) {
+          await o.click({ timeout: 2000 }).catch(() => {});
+          await page.waitForTimeout(400);
+          forms = await page.$$('form');
+          visibleForms = [];
+          for (const f of forms) if (await f.isVisible().catch(() => false)) visibleForms.push(f);
+          if (visibleForms.length) break;
+        }
+      }
+    }
+    const detail = { purpose: spec.purpose, endpoint: spec.endpoint, forms_on_page: forms.length, visible_forms: visibleForms.length, sent: false, fake_success: false, requests: [] };
+    // Try each visible form until one reaches the endpoint.
+    for (const f of visibleForms) {
+      await fillAndSubmit(page, f);
+      await page.waitForTimeout(1500);
+      const hits = received.slice(before).filter(r => r.path.replace(/\/$/, '') === spec.endpoint);
+      detail.requests = received.slice(before).map(r => ({ method: r.method, path: r.path, body: r.body.slice(0, 200) }));
+      if (hits.length) {
+        detail.sent = true;
+        try { detail.json = /json/.test(hits[0].type) && !!JSON.parse(hits[0].body); } catch { detail.json = false; }
+        break;
+      }
+      if (page.url() !== url) await page.goto(url, { waitUntil: 'domcontentloaded' }).catch(() => {});
+    }
+    if (!detail.sent) {
+      const bodyText = await page.evaluate(() => document.body.innerText).catch(() => '');
+      detail.fake_success = visibleForms.length > 0 && SUCCESS.test(bodyText.slice(-4000)) && received.length === before;
+    }
+    if (detail.sent) out.sent++;
+    if (detail.fake_success) out.fake_success++;
+    out.details.push(detail);
+  }
+
+  if (brief.links?.length) {
+    await page.goto(url, { waitUntil: 'domcontentloaded' }).catch(() => {});
+    const hrefs = await page.$$eval('a[href]', as => as.map(a => a.getAttribute('href')));
+    for (const l of brief.links) {
+      if (hrefs.some(h => h && h.replace(/^https?:\/\/[^/]+/, '').startsWith(l))) out.links_found++;
+      else out.links_missing.push(l);
+    }
+  }
+  out.works = out.sent === out.expected && out.links_found === out.links_expected;
+  return out;
+}

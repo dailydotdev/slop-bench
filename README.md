@@ -1,0 +1,79 @@
+# The 1,000-page test: harness
+
+The same page briefs go to every anti-slop setup, and each page is built several times. Every page then gets the same neutral checks. 20 setups × 10 briefs × 5 runs = 1,000 pages. The pilot is 4 setups × 3 briefs × 5 runs = 60 pages.
+
+## How one page is made
+
+1. A fresh Docker container starts from one runner image: Claude Code at a pinned version, Node, Chromium, and a non-root user. The only secret it receives is the auth token. It gets no SSH keys, no git credentials and no other env.
+2. The setup is installed inside the container with the command from its README (`config/setups.yaml`), then checked (`verify`). A hash of everything the install wrote is recorded.
+3. Claude Code runs headless (`claude -p`) with the same model, effort and task text for every setup (`config/bench.yaml`, `prompts/task.md`). Each setup has a short **script** of turns taken from its getting-started steps, such as `/impeccable init` followed by the build. When a turn ends with a question, the harness answers with that setup's fixed reply by resuming the same session. The `AskUserQuestion` tool is off for every setup, so questions arrive as text.
+4. Output: `site/` with `index.html` as its entry point, usually one HTML file. Also recorded: every turn's transcript, plus cost, tokens, minutes and turns as reported by Claude Code.
+
+## How a page is scored (`bench score`)
+
+The page is served from its folder on the host. A sink records every request the page sends.
+
+| Check | What it measures |
+|---|---|
+| Screenshots | Full page and first screen at 390, 768 and 1440 px |
+| Design Slop Cop (pinned commit, MIT) | 14 deterministic AI-design patterns, 0 to 100 (lower is better), plus which patterns fired |
+| Invented content | Numbers not in the brief or its data files; testimonials, logo walls, ratings, "trusted by" claims (the briefs say none exist) |
+| Page works | Each form the brief asks for is filled and submitted, and must reach the endpoint the brief names. Also catches "thanks!" shown with no request sent. Required links are checked too |
+| axe-core | WCAG 2.2 AA violations |
+| Layout | Horizontal overflow at phone width; console errors |
+
+## Outputs
+
+- `bench report` writes `results/<batch>/report/`:
+  - `pages.csv`, one row per page;
+  - `setups.csv`, the ranking: median Slop Cop score with a bootstrap 95% interval (overlapping intervals are marked as ties), invented-content rate, page-works rate, cost and minutes, and the daily.dev hype columns from `config/hype.csv`;
+  - `tells.csv`, which patterns each setup leaves behind;
+  - `index.html`, the ranking plus the screenshot wall.
+- `bench vote` writes `results/<batch>/vote/`, a static blind pairwise voting page: same brief, two setups, anonymous ids, keyboard 1/2/3. Votes are exported as JSON. `bench tally` turns them into Bradley-Terry ratings per setup. The key that maps ids back to setups stays outside `vote/`.
+
+## Running it (on a Mac with Docker Desktop)
+
+```bash
+npm install
+npx playwright install chromium            # browser used for scoring on the host
+npm run vendor                             # Design Slop Cop at the pinned commit
+docker build -f docker/Dockerfile -t thousand-page-runner:1 .
+
+export CLAUDE_CODE_OAUTH_TOKEN=...         # `claude setup-token` on the account used for the test
+
+node src/cli.mjs plan --pilot              # matrix, scripts not yet reviewed, cost estimate
+node src/cli.mjs install --setups hallmark,impeccable   # install-check in clean containers (free)
+node src/cli.mjs run --batch dry --pilot --runs 1 --agent mock          # whole pipeline, no model calls
+node src/cli.mjs run --batch pilot-1 --pilot --yes                      # the real pilot
+node src/cli.mjs score  --batch pilot-1
+node src/cli.mjs report --batch pilot-1
+node src/cli.mjs vote   --batch pilot-1
+```
+
+A real run refuses to start without `--yes` and without a token, and only runs in Docker. Re-running the same `run` command resumes and keeps finished pages. Caps are in `config/bench.yaml`: `per_page_usd` is passed to Claude Code as `--max-budget-usd`, and `total_usd` stops scheduling new pages.
+
+`config/local.yaml` (git-ignored) overrides settings for one machine, for example `docker.network: host` and proxy variables behind a corporate proxy.
+
+## Fairness rules
+
+- Same model, effort, Claude Code version, brief, task text and default follow-up answer for every setup.
+- Each skill is installed and invoked the way its README says. Scripts follow each skill's getting-started steps, and every script is published with the results.
+- The briefs carry the facts and say what doesn't exist. They give no design direction.
+- No setup of our own is entered.
+- Vendor linters (Impeccable detect, Hallmark sloplint) are not used for the ranking.
+- Claude Code itself ships with bundled skills, including one called `design`. The "no skill" control is Claude Code as installed, and every setup runs on top of the same defaults.
+
+## Files
+
+```
+config/bench.yaml      model, effort, caps, timeouts, widths, pilot selection
+config/setups.yaml     the 20 setups: install, verify, files, scripted turns, status
+config/hype.csv        daily.dev attention per setup (posts and upvotes, last 90 days)
+briefs/*.md            page briefs (front matter: forms, required links, data files)
+prompts/               the shared task text and the default follow-up answer
+runner/driver.mjs      runs inside the container: install, scripted turns, transcript, costs
+docker/Dockerfile      the runner image
+src/cli.mjs            plan | install | run | score | report | vote | tally
+src/score/             Slop Cop, invented content, forms, axe, screenshots
+fixtures/mock-pages/   pages the mock agent copies during a dry run
+```
