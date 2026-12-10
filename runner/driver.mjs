@@ -105,6 +105,26 @@ function hashTree(paths) {
   return h.digest('hex').slice(0, 16);
 }
 
+// Commits recorded by the installers' lock files (skills lock, plugin marketplaces,
+// installed_plugins): which upstream version this page got. Paths come from hashTree's walk.
+function installSources() {
+  const out = [];
+  for (const line of hashedFiles) {
+    const rel = line.slice(14);
+    if (!/(?:lock|marketplaces|installed_plugins)[^/]*\.json$/i.test(rel)) continue;
+    let j; try { j = JSON.parse(readFileSync('/' + rel, 'utf8')); } catch { continue; }
+    const walk = (v, path) => {
+      if (out.length >= 40 || !v || typeof v !== 'object') return;
+      for (const [k, x] of Object.entries(v)) {
+        if (typeof x === 'string' && /^(?:commit|sha|gitCommitSha|commitSha|gitSha|revision|resolvedCommit)$/i.test(k) && /^[0-9a-f]{7,40}$/i.test(x)) out.push({ file: rel, at: [...path, k].join('.'), commit: x });
+        else walk(x, [...path, k]);
+      }
+    };
+    walk(j, []);
+  }
+  return out;
+}
+
 const fill = text => text.replaceAll('{{TASK}}', job.task.trim());
 
 // A turn "asks" when its final message ends on a question.
@@ -404,6 +424,7 @@ async function main() {
   record.install = { ok: true, steps: steps.length, ms: Date.now() - t0 };
   record.installed_hash = hashTree([join(HOME, '.claude'), join(HOME, '.agents'), join(HOME, '.codex', 'skills'), join(HOME, '.codex', 'plugins', 'cache'), join(HOME, '.codex', 'hooks.json'), join(HOME, '.codex', 'config.toml'), join(workDir, '.claude'), join(workDir, 'CLAUDE.md'), join(workDir, 'AGENTS.md'), join(workDir, 'DESIGN.md')].filter(p => !p.endsWith('.claude.json')));
   writeFileSync(join(outDir, 'installed-files.txt'), hashedFiles.join('\n') + '\n');
+  record.install_sources = installSources(); // upstream commits the install pulled (skill version per page)
   if (job.agent_kind === 'codex' && job.mode !== 'mock') record.codex_auth = codexAuth();
 
   // 2. files

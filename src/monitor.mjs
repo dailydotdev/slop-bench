@@ -21,6 +21,13 @@ export function skillName(setupDef, agent) {
   return m ? m[1] : null;
 }
 
+// Skill names the setup installed on this page (out/installed-files.txt, written by the driver).
+export function installedSkills(runDir) {
+  const f = join(runDir, 'out', 'installed-files.txt');
+  if (!existsSync(f)) return [];
+  return [...new Set([...readFileSync(f, 'utf8').matchAll(/skills\/([\w.@-]+)\/SKILL\.md$/gm)].map(m => m[1]))];
+}
+
 export function transcriptOf(runDir) {
   const out = join(runDir, 'out');
   if (!existsSync(out)) return '';
@@ -89,7 +96,14 @@ export function checkPage({ runDir, driver: d, score: s, ctx }) {
 
   if (!built) add('broken', 'not_built', `status ${d.status}${s && s.built === false ? ', no site/index.html' : ''}`);
   const skill = skillName(ctx.setupDef || {}, ctx.agent);
-  if (skill && !skillLoaded(text, skill) && !slashInvoked(text, skill, ctx.setupDef || {}, ctx.agent)) add('broken', 'skill_not_loaded', `the transcript never reads or invokes the ${skill} skill`);
+  if (skill && !skillLoaded(text, skill) && !slashInvoked(text, skill, ctx.setupDef || {}, ctx.agent)) {
+    // The agent may pick another skill of the same package (a sub-skill) instead of the one the
+    // prompt named: that is the agent's choice, recorded as partial_load. Only reading none of
+    // the setup's installed skills is a broken page (and counts toward a hold).
+    const others = installedSkills(runDir).filter(n => n !== skill && skillLoaded(text, n));
+    if (others.length) add('warn', 'partial_load', `read ${others.map(n => `${n}/SKILL.md`).join(', ')} but not ${skill}/SKILL.md`);
+    else add('broken', 'skill_not_loaded', `the transcript never reads or invokes the ${skill} skill`);
+  }
   const cutOff = d.status === 'timed_out' || (d.turns || []).some(t => t.timed_out);
   if (cutOff) add('warn', 'cut_off', `stopped by the time limit${d.status === 'timed_out' ? ' (page limit)' : ' (turn limit)'}; scored on what it had built`);
   if ((d.followups_used || 0) > 0) add('warn', 'followups', `${d.followups_used} follow-up${d.followups_used > 1 ? 's' : ''} needed to get a page`);

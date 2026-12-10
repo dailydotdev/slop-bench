@@ -67,3 +67,19 @@ test('a scorer failure is a warning, not a broken page, when the page exists', a
   assert.equal(r.broken, false);
   assert.deepEqual(r.issues.map(i => i.code), ['score_error']);
 });
+
+test('reading another skill of the same package is partial_load (warn), reading none is broken', async () => {
+  const { writeFileSync } = await import('node:fs');
+  const ui = { id: 'ui-skills', verify: 'test -f "$HOME/.claude/skills/ui-skills-root/SKILL.md"', script: [{ say: '/ui-skills-root {{TASK}}' }] };
+  const files = 'aaa  home/bench/.agents/skills/ui-skills-root/SKILL.md\nbbb  home/bench/.agents/skills/fixing-accessibility/SKILL.md\n';
+  const page = lines => { const d = run(lines); writeFileSync(d + '/out/installed-files.txt', files); return d; };
+  const drv = { run_id: 'x', setup: 'ui-skills', status: 'built', wall_ms: 3e5 };
+  const sub = page([{ type: 'item.completed', item: { type: 'command_execution', command: 'cat /home/bench/.agents/skills/fixing-accessibility/SKILL.md' } }]);
+  const r1 = checkPage({ runDir: sub, driver: drv, score: okScore, ctx: { setupDef: ui, agent: 'codex', installHash: null, history: [] } });
+  assert.equal(r1.broken, false);
+  assert.deepEqual(r1.issues.filter(i => i.level !== 'info').map(i => i.code), ['partial_load']);
+  const none = page([{ type: 'item.completed', item: { type: 'command_execution', command: 'ls /work' } }]);
+  const r2 = checkPage({ runDir: none, driver: drv, score: okScore, ctx: { setupDef: ui, agent: 'codex', installHash: null, history: [] } });
+  assert.equal(r2.broken, true);
+  assert.ok(r2.issues.some(i => i.code === 'skill_not_loaded'));
+});

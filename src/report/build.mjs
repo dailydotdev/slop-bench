@@ -5,6 +5,7 @@ import { readdirSync, readFileSync, writeFileSync, mkdirSync, existsSync } from 
 import { join } from 'node:path';
 import { p, parseRunId } from '../lib/config.mjs';
 import { samenessReport, loadFingerprint, DEFAULT_WEIGHTS } from './sameness.mjs';
+import { pageSkillVersion, commitsForHashes } from './versions.mjs';
 
 const readJSON = f => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return null; } };
 const median = a => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
@@ -43,6 +44,9 @@ export function buildReport(batch, { bench, setups, briefs }) {
   const rows = [];
   const pending = [];
   const evidence = {}; // run_id -> { pattern: Slop Cop evidence }, for tooltips only (not in the CSVs)
+  // the monitor's last word per page (re-flags are appended later, so the last line wins)
+  const monitorLast = {};
+  if (existsSync(join(base, 'monitor.jsonl'))) for (const l of readFileSync(join(base, 'monitor.jsonl'), 'utf8').split('\n')) { try { const r = JSON.parse(l); monitorLast[r.run_id] = r; } catch {} }
   for (const id of readdirSync(runsDir).filter(d => !d.startsWith('.')).sort()) {
     const { agent, setup, brief, run: r } = parseRunId(id);
     const d = readJSON(join(runsDir, id, 'out', 'driver.json')) || {};
@@ -88,6 +92,8 @@ export function buildReport(batch, { bench, setups, briefs }) {
       generated_images_via: s.generated_images?.via || '',
       agent_raster_files: (s.generated_images?.files || []).map(f => f.path).join(' '),
       installed_hash: d.installed_hash || '',
+      ...(() => { const v = pageSkillVersion(join(runsDir, id), d, setups.find(x => x.id === setup), agent); return { skill_version: v.skill_md ? `${v.skill_md}${v.commit ? '@' + v.commit.slice(0, 7) : ''}` : '', skill_md_hash: v.skill_md, skill_commit: v.commit }; })(),
+      partial_load: !!(monitorLast[id]?.issues || []).some(i => i.code === 'partial_load'),
     });
   }
 
@@ -119,6 +125,8 @@ export function buildReport(batch, { bench, setups, briefs }) {
       phone_broken_pct: pct(built.filter(r => r.phone_overflow).length, built.length),
       cut_off_pct: pct(rs.filter(r => r.cut_off).length, rs.length),
       generated_images_pct: pct(built.filter(r => r.generated_images > 0).length, built.length),
+      partial_load_pct: pct(rs.filter(r => r.partial_load).length, rs.length),
+      skill_versions: new Set(rs.map(r => r.skill_md_hash).filter(Boolean)).size || null,
       cost_median: costs.length ? median(costs) : null,
       cost_total: costs.length ? +rs.reduce((a, r) => a + (r.cost_usd || 0) + r.earlier_attempts_cost_usd, 0).toFixed(2) : null, // incl. redone attempts
       tokens_median: median(rs.map(r => r.input_tokens + r.cache_read_tokens + r.output_tokens)),
@@ -149,20 +157,36 @@ export function buildReport(batch, { bench, setups, briefs }) {
     return row;
   });
 
+  // Setups whose upstream changed during the batch: every version, its commit(s), how many pages.
+  const upstream = [];
+  for (const [entrant, rs] of Object.entries(bySetup)) {
+    const byHash = {};
+    for (const r of rs) if (r.skill_md_hash) (byHash[r.skill_md_hash] ||= { pages: 0, commits: new Set() }).pages++, r.skill_commit && byHash[r.skill_md_hash].commits.add(r.skill_commit);
+    if (Object.keys(byHash).length < 2) continue;
+    const def = setups.find(x => x.id === rs[0].setup);
+    const skill = pageSkillVersion(join(runsDir, rs[0].run_id), null, def, rs[0].agent).skill;
+    // commits not recorded by the installer (pages before Dec 10): matched by content, oldest..newest
+    const known = commitsForHashes(def?.source, skill, Object.keys(byHash).filter(h => !byHash[h].commits.size));
+    const short = c => c.slice(0, 7);
+    upstream.push({ entrant, name: label(rs[0].agent, rs[0].setup), source: def?.source || '', skill, versions: Object.entries(byHash).map(([h, v]) => ({ skill_md: h, pages: v.pages,
+      commits: v.commits.size ? [...v.commits].map(short) : known[h] ? [known[h].length > 1 ? `${short(known[h].at(-1))}..${short(known[h][0])}` : short(known[h][0])] : [] })) });
+  }
+
   const out = join(base, 'report');
   mkdirSync(out, { recursive: true });
+  if (upstream.length) writeFileSync(join(out, 'upstream-changes.json'), JSON.stringify(upstream, null, 2));
   writeFileSync(join(out, 'pages.csv'), csv(rows));
   writeFileSync(join(out, 'setups.csv'), csv(summary));
   if (tells.length && patterns.length) writeFileSync(join(out, 'tells.csv'), csv(tells));
   if (sm.pairs.length) writeFileSync(join(out, 'sameness.csv'), csv(sm.pairs));
-  writeFileSync(join(out, 'index.html'), html(batch, summary, rows, patterns, tells, readJSON(join(base, 'lock.json')), evidence, sm));
+  writeFileSync(join(out, 'index.html'), html(batch, summary, rows, patterns, tells, readJSON(join(base, 'lock.json')), evidence, sm, upstream));
   console.log(`report: results/${batch}/report/index.html (${rows.length} pages, ${summary.length} setups${pending.length ? `, ${pending.length} unfinished pages left out` : ''})`);
   for (const s of summary) console.log(`  ${s.rank}. ${s.name}${s.tie_with_above ? ' (tie)' : ''}: slopcop ${s.slopcop_median} [${s.slopcop_ci_low}-${s.slopcop_ci_high}], invented ${s.invented_pct}%, works ${s.works_pct}%, ${s.cost_median == null ? `${Math.round((s.tokens_median || 0) / 1000)}k tokens` : `cost $${s.cost_median}`}`);
 }
 
 const e = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-function html(batch, summary, rows, patterns, tells, lock, evidence = {}, sm = { perBrief: {} }) {
+function html(batch, summary, rows, patterns, tells, lock, evidence = {}, sm = { perBrief: {} }, upstream = []) {
   const ev = v => { const t = JSON.stringify(v ?? null); return t.length > 240 ? t.slice(0, 240) + '…' : t; };
   const tileTitle = r => Object.entries(evidence[r.run_id] || {}).map(([k, v]) => `${k}: ${ev(v)}`).join('\n') || 'No Slop Cop pattern fired';
   const cellTitle = (entrant, pat) => rows.filter(r => r.entrant === entrant && r.built && (evidence[r.run_id] || {})[pat] !== undefined)
@@ -195,6 +219,9 @@ ${tells.map(t => `<tr><td>${e(t.setup)}</td>${patterns.map(x => `<td title="${e(
 <table><tr><th>Setup</th><th title="Mean sameness between this setup's own runs of the same brief">House style</th><th title="Mean sameness between this setup's pages for different briefs">Across briefs</th><th title="Mean sameness to the no-skill pages for the same brief">vs no skill</th>${summary.some(s => s.vs_other_agent != null) ? '<th title="Mean sameness to the same setup on the other agent, same brief">vs other agent</th>' : ''}<th>Most common look</th></tr>
 ${summary.map(s => `<tr><td>${e(s.name)}</td><td>${s.house_style ?? '–'}</td><td>${s.across_briefs ?? '–'}</td><td>${s.vs_no_skill ?? '–'}</td>${summary.some(x => x.vs_other_agent != null) ? `<td>${s.vs_other_agent ?? '–'}</td>` : ''}<td style="text-align:left">${e(s.style_why)}</td></tr>`).join('\n')}</table>
 <p class="muted">Convergence (mean sameness across different setups, same brief): ${Object.entries(sm.perBrief).map(([b, v]) => `${e(b)} ${v.convergence ?? '–'}`).join(' · ') || '–'}. Every pair and its parts: sameness.csv.</p>
+<h2>Method notes</h2>
+<p class="muted">Setups run as shipped: each page installs the setup from its source at that moment, so a skill updated upstream during the batch reaches the pages built after the update. Each page's version is in pages.csv (skill_version = SKILL.md hash @ commit).${(lock?.queue_order_changes || []).map(c => ` Page order changed from ${e(c.from)} to ${e(c.to)} at ${e(c.at)}.`).join('')}${(lock?.timeouts_changes || []).filter(c => c.from).map(c => ` Time limits changed at ${e(c.at)}.`).join('')}</p>
+${upstream.length ? `<p>Setups whose upstream changed during the batch:</p><ul>${upstream.map(u => `<li>${e(u.name)} (${e(u.source)}): ${u.versions.map(v => `SKILL.md ${e(v.skill_md)}${v.commits.length ? ` (commit ${e(v.commits.join(', '))})` : ' (commit unknown)'}: ${v.pages} page${v.pages > 1 ? 's' : ''}`).join('; ')}</li>`).join('')}</ul>` : '<p>No setup changed upstream during the batch.</p>'}
 <h2>The wall</h2>
 <select id="fs"><option value="">All setups</option>${summary.map(s => `<option value="${e(s.entrant)}">${e(s.name)}</option>`).join('')}</select>
 <select id="fb"><option value="">All briefs</option>${[...new Set(rows.map(r => r.brief))].map(b => `<option>${e(b)}</option>`).join('')}</select>
