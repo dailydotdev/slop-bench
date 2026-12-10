@@ -58,3 +58,12 @@ test('a Claude slash-command skill with nothing else to read counts as loaded', 
   const r = checkPage({ runDir: d, driver: { run_id: 'x', setup: 'frontend-design', status: 'built', wall_ms: 3e5 }, score: okScore, ctx: { setupDef: fd, agent: 'claude-code', installHash: null, history: [] } });
   assert.deepEqual(r.issues, []);
 });
+
+test('a scorer failure is a warning, not a broken page, when the page exists', async () => {
+  const { mkdirSync, writeFileSync } = await import('node:fs');
+  const d = run([{ type: 'result', is_error: false, result: 'done' }]);
+  mkdirSync(d + '/work/site', { recursive: true }); writeFileSync(d + '/work/site/index.html', '<h1>x</h1>');
+  const r = checkPage({ runDir: d, driver: { run_id: 'x', setup: 'no-skill', status: 'built', wall_ms: 1e5 }, score: { error: 'browser.newContext: Target page, context or browser has been closed' }, ctx: { setupDef: { id: 'no-skill' }, agent: 'claude-code', installHash: null, history: [] } });
+  assert.equal(r.broken, false);
+  assert.deepEqual(r.issues.map(i => i.code), ['score_error']);
+});

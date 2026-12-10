@@ -448,7 +448,12 @@ async function run() {
     if (!browser) { const { chromium } = await import('playwright'); browser = await chromium.launch(process.env.BENCH_CHROME ? { executablePath: process.env.BENCH_CHROME } : {}); }
     const { scoreRun } = await import('./score/index.mjs');
     const brief = loadRunBrief(runDir, c.brief);
-    const s = await scoreRun({ runDir, brief, browser, bench }).catch(e => ({ error: String(e.stack || e) }));
+    let s = await scoreRun({ runDir, brief, browser, bench }).catch(e => ({ error: String(e.stack || e) }));
+    if (s.error && !stopping) { // one retry with a fresh browser
+      await browser.close().catch(() => {});
+      const { chromium } = await import('playwright'); browser = await chromium.launch(process.env.BENCH_CHROME ? { executablePath: process.env.BENCH_CHROME } : {});
+      s = await scoreRun({ runDir, brief, browser, bench }).catch(e => ({ error: String(e.stack || e) }));
+    }
     if (s.error) writeFileSync(join(runDir, 'score.json'), JSON.stringify(s, null, 2));
     const key = `${c.agent}__${c.setup.id}`;
     const installHash = installSummary.find(x => x.setup === (c.agent === 'codex' ? `codex__${c.setup.id}` : c.setup.id))?.hash || null;
@@ -601,7 +606,12 @@ async function score() {
     if (d && REDO.includes(d.status)) { console.log(`${id}: ${d.status}, not scored (redone on resume)`); continue; }
     const briefId = parseRunId(id).brief;
     const brief = loadRunBrief(runDir, allBriefs.find(b => b.id === briefId));
-    const s = await scoreRun({ runDir, brief, browser, bench }).catch(e => ({ error: String(e.stack || e) }));
+    let s = await scoreRun({ runDir, brief, browser, bench }).catch(e => ({ error: String(e.stack || e) }));
+    if (s.error && !stopping) { // one retry with a fresh browser
+      await browser.close().catch(() => {});
+      const { chromium } = await import('playwright'); browser = await chromium.launch(process.env.BENCH_CHROME ? { executablePath: process.env.BENCH_CHROME } : {});
+      s = await scoreRun({ runDir, brief, browser, bench }).catch(e => ({ error: String(e.stack || e) }));
+    }
     if (s.error) writeFileSync(join(runDir, 'score.json'), JSON.stringify(s, null, 2));
     console.log(`${id}: ${s.built === false ? 'no page' : s.error ? 'ERROR ' + s.error.split('\n')[0] : `slopcop ${s.slopcop?.score ?? '?'} · axe ${s.axe?.violations ?? '?'} · invented ${s.invented?.social_proof_flags ?? '?'}+${s.invented?.invented_claims ?? '?'} · forms ${s.forms?.sent ?? '?'}/${s.forms?.expected ?? '?'}`}`);
   }

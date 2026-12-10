@@ -82,7 +82,10 @@ export function checkPage({ runDir, driver: d, score: s, ctx }) {
   const issues = [];
   const add = (level, code, msg) => issues.push({ level, code, msg });
   const text = transcriptOf(runDir);
-  const built = d.status === 'built' && s?.built;
+  // A scorer failure (browser closed on shutdown, a crash) says nothing about the page:
+  // judge "built" by the file, and flag the score so it gets redone.
+  const scoreFailed = !!s?.error;
+  const built = d.status === 'built' && (scoreFailed ? existsSync(join(runDir, 'work', 'site', 'index.html')) : s?.built);
 
   if (!built) add('broken', 'not_built', `status ${d.status}${s && s.built === false ? ', no site/index.html' : ''}`);
   const skill = skillName(ctx.setupDef || {}, ctx.agent);
