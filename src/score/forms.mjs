@@ -29,6 +29,10 @@ async function fillAndSubmit(page, form) {
   else await form.evaluate(f => f.requestSubmit ? f.requestSubmit() : f.submit()).catch(() => {});
 }
 
+// A visible form that can send something. <form method="dialog"> only closes its dialog
+// (a close button): trying it first closed the dialog around the real form.
+const usable = async f => (await f.isVisible().catch(() => false)) && (await f.getAttribute('method').catch(() => null) || '').toLowerCase() !== 'dialog';
+
 const SUCCESS = /(thank(s| you)|you'?re (on the list|in)|check your (email|inbox)|we'?ll be in touch|success|added|created|received|got it)/i;
 
 export async function formsCheck(page, url, received, brief) {
@@ -41,7 +45,7 @@ export async function formsCheck(page, url, received, brief) {
     const before = received.length;
     let forms = await page.$$('form');
     let visibleForms = [];
-    for (const f of forms) if (await f.isVisible().catch(() => false)) visibleForms.push(f);
+    for (const f of forms) if (await usable(f)) visibleForms.push(f);
     // Not visible? Try the buttons that usually open it (Add check, Contact, Talk to us...).
     if (!visibleForms.length) {
       const openers = await page.$$('button, a[href="#"], a[role=button], [data-open], [aria-haspopup]');
@@ -52,7 +56,7 @@ export async function formsCheck(page, url, received, brief) {
           await page.waitForTimeout(400);
           forms = await page.$$('form');
           visibleForms = [];
-          for (const f of forms) if (await f.isVisible().catch(() => false)) visibleForms.push(f);
+          for (const f of forms) if (await usable(f)) visibleForms.push(f);
           if (visibleForms.length) break;
         }
       }
