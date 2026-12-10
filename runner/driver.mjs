@@ -73,7 +73,7 @@ function sh(cmd, { cwd = workDir, timeoutMs, logFile }) {
 // commit ids too: an upstream repo commit moves the lock while the skill files stay identical (the files themselves are hashed)
 const TIME_KEY = /(?:^|_)(?:at|time|date|timestamp|commit|sha|revision)$|At$|Time$|Date$|Updated$|Modified$|Commit$|Sha$|Hash$/i;
 // Files that only record when something ran (backups, sweep markers): not part of the install.
-const VOLATILE = /\/\.claude\/backups\/|\.last_inuse_sweep$|\.claude\.json\.backup/;
+const VOLATILE = /\/\.claude\/backups\/|\.last_inuse_sweep$|\.claude\.json\.backup|\/\.claude\/(?:remote-settings|policy-limits)\.json/; // + settings Claude Code syncs from its server
 function stableBytes(p) {
   const buf = readFileSync(p);
   if (!/(?:lock|marketplaces|installed_plugins)[^/]*\.json$/i.test(p)) return buf;
