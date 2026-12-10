@@ -24,7 +24,9 @@ async function fillAndSubmit(page, form) {
       else set(el, TEST.name);
     }
   }, TEST);
-  const submit = await form.$('button[type=submit], input[type=submit], button:not([type])');
+  // An explicit submit button first; a typeless button only if it isn't a dialog Cancel
+  // (formmethod="dialog" closes the dialog instead of sending).
+  const submit = await form.$('button[type=submit]:not([formmethod=dialog]), input[type=submit]:not([formmethod=dialog])') || await form.$('button:not([type]):not([formmethod=dialog]):not([value=cancel])');
   if (submit) await submit.click({ timeout: 3000 }).catch(() => {});
   else await form.evaluate(f => f.requestSubmit ? f.requestSubmit() : f.submit()).catch(() => {});
 }
