@@ -92,7 +92,7 @@ export function buildReport(batch, { bench, setups, briefs }) {
       generated_images_via: s.generated_images?.via || '',
       agent_raster_files: (s.generated_images?.files || []).map(f => f.path).join(' '),
       installed_hash: d.installed_hash || '',
-      ...(() => { const v = pageSkillVersion(join(runsDir, id), d, setups.find(x => x.id === setup), agent); return { skill_version: v.skill_md ? `${v.skill_md}${v.commit ? '@' + v.commit.slice(0, 7) : ''}` : '', skill_md_hash: v.skill_md, skill_commit: v.commit }; })(),
+      ...(() => { const v = pageSkillVersion(join(runsDir, id), d, setups.find(x => x.id === setup), agent); return { skill_version: v.skill_md ? `${v.skill_md}${v.commit ? '@' + v.commit.slice(0, 7) : ''}` : '', skill_md_hash: v.skill_md, skill_tree_hash: v.skill_tree, skill_commit: v.commit }; })(),
       partial_load: !!(monitorLast[id]?.issues || []).some(i => i.code === 'partial_load'),
     });
   }
@@ -126,7 +126,7 @@ export function buildReport(batch, { bench, setups, briefs }) {
       cut_off_pct: pct(rs.filter(r => r.cut_off).length, rs.length),
       generated_images_pct: pct(built.filter(r => r.generated_images > 0).length, built.length),
       partial_load_pct: pct(rs.filter(r => r.partial_load).length, rs.length),
-      skill_versions: new Set(rs.map(r => r.skill_md_hash).filter(Boolean)).size || null,
+      skill_versions: new Set(rs.map(r => r.skill_tree_hash).filter(Boolean)).size || null,
       cost_median: costs.length ? median(costs) : null,
       cost_total: costs.length ? +rs.reduce((a, r) => a + (r.cost_usd || 0) + r.earlier_attempts_cost_usd, 0).toFixed(2) : null, // incl. redone attempts
       tokens_median: median(rs.map(r => r.input_tokens + r.cache_read_tokens + r.output_tokens)),
@@ -161,15 +161,15 @@ export function buildReport(batch, { bench, setups, briefs }) {
   const upstream = [];
   for (const [entrant, rs] of Object.entries(bySetup)) {
     const byHash = {};
-    for (const r of rs) if (r.skill_md_hash) (byHash[r.skill_md_hash] ||= { pages: 0, commits: new Set() }).pages++, r.skill_commit && byHash[r.skill_md_hash].commits.add(r.skill_commit);
+    for (const r of rs) if (r.skill_tree_hash) (byHash[r.skill_tree_hash] ||= { pages: 0, commits: new Set(), skill_md: r.skill_md_hash }).pages++, r.skill_commit && byHash[r.skill_tree_hash].commits.add(r.skill_commit);
     if (Object.keys(byHash).length < 2) continue;
     const def = setups.find(x => x.id === rs[0].setup);
     const skill = pageSkillVersion(join(runsDir, rs[0].run_id), null, def, rs[0].agent).skill;
     // commits not recorded by the installer (pages before Dec 10): matched by content, oldest..newest
-    const known = commitsForHashes(def?.source, skill, Object.keys(byHash).filter(h => !byHash[h].commits.size));
+    const known = commitsForHashes(def?.source, skill, Object.values(byHash).filter(v => !v.commits.size).map(v => v.skill_md));
     const short = c => c.slice(0, 7);
-    upstream.push({ entrant, name: label(rs[0].agent, rs[0].setup), source: def?.source || '', skill, versions: Object.entries(byHash).map(([h, v]) => ({ skill_md: h, pages: v.pages,
-      commits: v.commits.size ? [...v.commits].map(short) : known[h] ? [known[h].length > 1 ? `${short(known[h].at(-1))}..${short(known[h][0])}` : short(known[h][0])] : [] })) });
+    upstream.push({ entrant, name: label(rs[0].agent, rs[0].setup), source: def?.source || '', skill, versions: Object.entries(byHash).map(([h, v]) => ({ skill_folder: h, skill_md: v.skill_md, pages: v.pages,
+      commits: v.commits.size ? [...v.commits].map(short) : known[v.skill_md] ? [known[v.skill_md].length > 1 ? `${short(known[v.skill_md].at(-1))}..${short(known[v.skill_md][0])}` : short(known[v.skill_md][0])] : [] })) });
   }
 
   const out = join(base, 'report');
@@ -221,7 +221,7 @@ ${summary.map(s => `<tr><td>${e(s.name)}</td><td>${s.house_style ?? '–'}</td><
 <p class="muted">Convergence (mean sameness across different setups, same brief): ${Object.entries(sm.perBrief).map(([b, v]) => `${e(b)} ${v.convergence ?? '–'}`).join(' · ') || '–'}. Every pair and its parts: sameness.csv.</p>
 <h2>Method notes</h2>
 <p class="muted">Setups run as shipped: each page installs the setup from its source at that moment, so a skill updated upstream during the batch reaches the pages built after the update. Each page's version is in pages.csv (skill_version = SKILL.md hash @ commit).${(lock?.queue_order_changes || []).map(c => ` Page order changed from ${e(c.from)} to ${e(c.to)} at ${e(c.at)}.`).join('')}${(lock?.timeouts_changes || []).filter(c => c.from).map(c => ` Time limits changed at ${e(c.at)}.`).join('')}</p>
-${upstream.length ? `<p>Setups whose upstream changed during the batch:</p><ul>${upstream.map(u => `<li>${e(u.name)} (${e(u.source)}): ${u.versions.map(v => `SKILL.md ${e(v.skill_md)}${v.commits.length ? ` (commit ${e(v.commits.join(', '))})` : ' (commit unknown)'}: ${v.pages} page${v.pages > 1 ? 's' : ''}`).join('; ')}</li>`).join('')}</ul>` : '<p>No setup changed upstream during the batch.</p>'}
+${upstream.length ? `<p>Setups whose upstream changed during the batch:</p><ul>${upstream.map(u => `<li>${e(u.name)} (${e(u.source)}): ${u.versions.map(v => `skill folder ${e(v.skill_folder)} (SKILL.md ${e(v.skill_md)})${v.commits.length ? ` (commit ${e(v.commits.join(', '))})` : ' (commit unknown)'}: ${v.pages} page${v.pages > 1 ? 's' : ''}`).join('; ')}</li>`).join('')}</ul>` : '<p>No setup changed upstream during the batch.</p>'}
 <h2>The wall</h2>
 <select id="fs"><option value="">All setups</option>${summary.map(s => `<option value="${e(s.entrant)}">${e(s.name)}</option>`).join('')}</select>
 <select id="fb"><option value="">All briefs</option>${[...new Set(rows.map(r => r.brief))].map(b => `<option>${e(b)}</option>`).join('')}</select>

@@ -12,12 +12,15 @@ import { skillName } from '../monitor.mjs';
 
 export function pageSkillVersion(runDir, driver, setupDef, agent) {
   const name = skillName(setupDef || {}, agent);
-  if (!name) return { skill: null, skill_md: '', commit: '' };
+  if (!name) return { skill: null, skill_md: '', skill_tree: '', commit: '' };
   const f = join(runDir, 'out', 'installed-files.txt');
-  const line = existsSync(f) ? readFileSync(f, 'utf8').split('\n').find(l => l.endsWith(`skills/${name}/SKILL.md`)) : null;
+  const lines = existsSync(f) ? readFileSync(f, 'utf8').split('\n') : [];
+  const line = lines.find(l => l.endsWith(`skills/${name}/SKILL.md`));
+  // the whole skill folder (references, scripts), so a change outside SKILL.md is seen too
+  const tree = lines.filter(l => l.includes(`skills/${name}/`)).sort();
   const src = (driver?.install_sources || []);
   const commit = (src.find(x => x.at.split('.').includes(name)) || (new Set(src.map(x => x.commit)).size === 1 ? src[0] : null))?.commit || '';
-  return { skill: name, skill_md: line ? line.slice(0, 12) : '', commit };
+  return { skill: name, skill_md: line ? line.slice(0, 12) : '', skill_tree: tree.length ? createHash('sha256').update(tree.join('\n')).digest('hex').slice(0, 12) : '', commit };
 }
 
 // hash (first 12 of sha256 of SKILL.md) -> commits of the upstream repo that have that content
