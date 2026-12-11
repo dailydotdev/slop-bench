@@ -204,8 +204,15 @@ async function claudeTurn(message, sessionId, n) {
   if (cap > 0) args.push('--max-budget-usd', Math.max(0.5, cap - record.totals.cost_usd).toFixed(2));
   if (sessionId) args.push('--resume', sessionId);
   let last = null;
-  const r = await spawnTurn('claude', args, n, ev => { if (ev.type === 'result') last = ev; });
-  return { ...r, res: claudeResult(last) };
+  const seen = new Map(); // message id -> usage, for a turn cut off before its result event
+  const r = await spawnTurn('claude', args, n, ev => { if (ev.type === 'result') last = ev; else if (ev.type === 'assistant' && ev.message?.usage) seen.set(ev.message.id || seen.size, ev.message.usage); });
+  const res = claudeResult(last);
+  if (!last && seen.size) { // cut off: no cost from Claude Code; keep the tokens the stream showed
+    const sum = k => [...seen.values()].reduce((a, u) => a + (u[k] || 0), 0);
+    res.usage = { input_tokens: sum('input_tokens'), output_tokens: sum('output_tokens'), cache_read_tokens: sum('cache_read_input_tokens'), cache_write_tokens: sum('cache_creation_input_tokens') };
+    res.cost_unknown = true; res.num_turns = seen.size;
+  }
+  return { ...r, res };
 }
 
 // Codex: `codex exec --json` prints JSONL events: thread.started {thread_id}, item.* {item},
@@ -311,7 +318,7 @@ async function turn(message, sessionId, step) {
     is_error: !!res.is_error, limit: !!res.limit, subtype: res.subtype || null, api_error: res.api_error || null,
     error_text: res.error_text || undefined,
     session_id: res.session_id || sessionId || null,
-    cost_usd: res.cost_usd ?? null,
+    cost_usd: res.cost_usd ?? null, cost_unknown: res.cost_unknown || undefined,
     input_tokens: u.input_tokens || 0, output_tokens: u.output_tokens || 0,
     cache_read_tokens: u.cache_read_tokens || 0, cache_write_tokens: u.cache_write_tokens || 0,
     reasoning_tokens: u.reasoning_tokens || undefined,
@@ -326,6 +333,7 @@ async function turn(message, sessionId, step) {
   T.input_tokens += entry.input_tokens; T.output_tokens += entry.output_tokens;
   T.cache_read_tokens += entry.cache_read_tokens; T.cache_write_tokens += entry.cache_write_tokens;
   T.model_turns += entry.model_turns; T.agent_ms += entry.agent_ms;
+  if (entry.cost_unknown) T.cost_unknown = true; // a cut-off Claude turn reports no cost (tokens from the stream)
   save();
   return { entry, res: { ...res, result: res.result } };
 }

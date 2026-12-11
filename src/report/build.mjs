@@ -61,6 +61,7 @@ export function buildReport(batch, { bench, setups, briefs }) {
       status: d.status || 'missing',
       built: !!s.built,
       cost_usd: d.totals?.cost_usd == null && d.agent === 'codex' ? null : +(d.totals?.cost_usd || 0).toFixed(4), // Codex reports tokens only
+      cost_unknown: !!d.totals?.cost_unknown || (d.agent !== 'codex' && (d.turns || []).some(t => t.timed_out) && !(d.totals?.cost_usd > 0)), // cut off: Claude Code reported no cost
       attempts: d.attempt || 1,
       earlier_attempts_cost_usd: +(d.attempts || []).reduce((a, x) => a + (x.cost_usd || 0), 0).toFixed(4),
       agent_minutes: +((d.totals?.agent_ms || 0) / 60000).toFixed(2),
