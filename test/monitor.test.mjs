@@ -83,3 +83,16 @@ test('reading another skill of the same package is partial_load (warn), reading 
   assert.equal(r2.broken, true);
   assert.ok(r2.issues.some(i => i.code === 'skill_not_loaded'));
 });
+
+test('Codex $name mention with the skill installed and no reads is mention_only (warn), not broken', async () => {
+  const { writeFileSync } = await import('node:fs');
+  const emil = { id: 'emil-kowalski', verify: 'test -f "$HOME/.claude/skills/emil-design-eng/SKILL.md"', script: [{ say: '/emil-design-eng {{TASK}}' }],
+    codex: { verify: 'test -f "$HOME/.agents/skills/emil-design-eng/SKILL.md"', replace: { '/emil-design-eng ': '$emil-design-eng ' } } };
+  const drv = { run_id: 'x', setup: 'emil-kowalski', status: 'built', wall_ms: 3e5 };
+  const page = files => { const d = run([{ type: 'item.completed', item: { type: 'command_execution', command: 'ls /work' } }]); writeFileSync(d + '/out/installed-files.txt', files); return d; };
+  const ok = checkPage({ runDir: page('aaa  home/bench/.agents/skills/emil-design-eng/SKILL.md\n'), driver: drv, score: okScore, ctx: { setupDef: emil, agent: 'codex', installHash: null, history: [] } });
+  assert.equal(ok.broken, false);
+  assert.deepEqual(ok.issues.filter(i => i.level !== 'info').map(i => i.code), ['mention_only']);
+  const gone = checkPage({ runDir: page('aaa  home/bench/.agents/skills/other/SKILL.md\n'), driver: drv, score: okScore, ctx: { setupDef: emil, agent: 'codex', installHash: null, history: [] } });
+  assert.equal(gone.broken, true);
+});

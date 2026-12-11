@@ -56,6 +56,16 @@ export function slashInvoked(text, name, setupDef, agent) {
   return skills.includes(name) && !/Unknown (?:slash )?(?:command|skill)/i.test(text);
 }
 
+// Codex expands an explicit `$name` mention into the prompt (selected skill instructions) and
+// `codex exec --json` does not log it, so a run that never opens the skill's files leaves no
+// trace. Count it as a mention-only load when the script sends `$name` and the skill is installed.
+export function codexMentioned(name, setupDef, agent, installed) {
+  if (agent !== 'codex' || !installed.includes(name)) return false;
+  const rep = setupDef.codex?.replace || setupDef.replace || {};
+  const sayOf = st => Object.entries(rep).reduce((t, [a, b]) => t.split(a).join(b), String(st.say || ''));
+  return (setupDef.codex?.script || setupDef.script || []).some(st => sayOf(st).trimStart().startsWith(`$${name}`));
+}
+
 // Error lines in the transcript (both CLIs), minus known noise.
 export function errorLines(text) {
   const out = [];
@@ -100,8 +110,10 @@ export function checkPage({ runDir, driver: d, score: s, ctx }) {
     // The agent may pick another skill of the same package (a sub-skill) instead of the one the
     // prompt named: that is the agent's choice, recorded as partial_load. Only reading none of
     // the setup's installed skills is a broken page (and counts toward a hold).
-    const others = installedSkills(runDir).filter(n => n !== skill && skillLoaded(text, n));
-    if (others.length) add('warn', 'partial_load', `read ${others.map(n => `${n}/SKILL.md`).join(', ')} but not ${skill}/SKILL.md`);
+    const installed = installedSkills(runDir);
+    const others = installed.filter(n => n !== skill && skillLoaded(text, n));
+    if (codexMentioned(skill, ctx.setupDef || {}, ctx.agent, installed)) add('warn', 'mention_only', `Codex got $${skill} in the prompt (expanded without a log line) but never opened the skill's files`);
+    else if (others.length) add('warn', 'partial_load', `read ${others.map(n => `${n}/SKILL.md`).join(', ')} but not ${skill}/SKILL.md`);
     else add('broken', 'skill_not_loaded', `the transcript never reads or invokes the ${skill} skill`);
   }
   const cutOff = d.status === 'timed_out' || (d.turns || []).some(t => t.timed_out);
