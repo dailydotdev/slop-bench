@@ -37,6 +37,24 @@ function loadHype() {
   return out;
 }
 
+// Cost of a cut-off Claude page, estimated at list prices. The stream's token counts are close
+// for input and cache (within ~10% of Claude Code's own totals on completed pages) but show only
+// ~1.4% of the output tokens, so output is estimated from the setup's output / cache-read ratio
+// on its completed pages (median).
+function estimateCutOffCosts(rows, bench, model) {
+  const price = bench?.pricing?.[model];
+  if (!price) return;
+  const ratio = {};
+  for (const r of rows) if (r.agent === 'claude-code' && !r.cost_unknown && r.cost_usd > 0 && r.cache_read_tokens) (ratio[r.setup] ||= []).push(r.output_tokens / r.cache_read_tokens);
+  for (const r of rows.filter(r => r.cost_unknown && r.agent === 'claude-code')) {
+    const k = median(ratio[r.setup] || []) ?? median(Object.values(ratio).flat()) ?? 0;
+    const out = Math.max(r.output_tokens, Math.round(r.cache_read_tokens * k));
+    r.output_tokens_estimated = out;
+    r.cost_usd = +((r.input_tokens * price.input + out * price.output + r.cache_read_tokens * price.cache_read + (r.cache_write_tokens || 0) * price.cache_write) / 1e6).toFixed(4);
+    r.cost_estimated = true;
+  }
+}
+
 export function buildReport(batch, { bench, setups, briefs }) {
   if (!batch) throw new Error('--batch NAME is required');
   const base = p('results', batch);
@@ -73,6 +91,7 @@ export function buildReport(batch, { bench, setups, briefs }) {
       input_tokens: d.totals?.input_tokens || 0,
       output_tokens: d.totals?.output_tokens || 0,
       cache_read_tokens: d.totals?.cache_read_tokens || 0,
+      cache_write_tokens: d.totals?.cache_write_tokens || 0,
       reasoning_tokens: d.totals?.reasoning_tokens || 0,
       slopcop_score: s.slopcop?.score ?? null,
       slopcop_flagged: s.slopcop?.flagged ?? null,
@@ -98,6 +117,8 @@ export function buildReport(batch, { bench, setups, briefs }) {
     });
   }
 
+  estimateCutOffCosts(rows, bench, readJSON(join(base, 'lock.json'))?.agents?.['claude-code']?.model);
+  for (const r of rows) { r.cost_estimated ??= false; r.output_tokens_estimated ??= null; }
   const hype = loadHype();
   const bySetup = {};
   for (const r of rows) (bySetup[r.entrant] ||= []).push(r);
@@ -221,7 +242,7 @@ ${tells.map(t => `<tr><td>${e(t.setup)}</td>${patterns.map(x => `<td title="${e(
 ${summary.map(s => `<tr><td>${e(s.name)}</td><td>${s.house_style ?? '–'}</td><td>${s.across_briefs ?? '–'}</td><td>${s.vs_no_skill ?? '–'}</td>${summary.some(x => x.vs_other_agent != null) ? `<td>${s.vs_other_agent ?? '–'}</td>` : ''}<td style="text-align:left">${e(s.style_why)}</td></tr>`).join('\n')}</table>
 <p class="muted">Convergence (mean sameness across different setups, same brief): ${Object.entries(sm.perBrief).map(([b, v]) => `${e(b)} ${v.convergence ?? '–'}`).join(' · ') || '–'}. Every pair and its parts: sameness.csv.</p>
 <h2>Method notes</h2>
-<p class="muted">Setups run as shipped: each page installs the setup from its source at that moment, so a skill updated upstream during the batch reaches the pages built after the update. Each page's version is in pages.csv (skill_version = SKILL.md hash @ commit).${(lock?.queue_order_changes || []).map(c => ` Page order changed from ${e(c.from)} to ${e(c.to)} at ${e(c.at)}.`).join('')}${(lock?.timeouts_changes || []).filter(c => c.from).map(c => ` Time limits changed at ${e(c.at)}.`).join('')}</p>
+<p class="muted">${rows.some(r => r.cost_estimated) ? `${rows.filter(r => r.cost_estimated).length} Claude page(s) were cut off by the time limit; Claude Code reports no cost for them, so their cost is estimated at list prices (bench.yaml pricing) and marked cost_estimated in pages.csv. The stream shows input and cache tokens but only about 1.4% of output tokens, so their output is estimated from the setup's output / cache-read ratio. ` : ''}Setups run as shipped: each page installs the setup from its source at that moment, so a skill updated upstream during the batch reaches the pages built after the update. Each page's version is in pages.csv (skill_version = SKILL.md hash @ commit).${(lock?.queue_order_changes || []).map(c => ` Page order changed from ${e(c.from)} to ${e(c.to)} at ${e(c.at)}.`).join('')}${(lock?.timeouts_changes || []).filter(c => c.from).map(c => ` Time limits changed at ${e(c.at)}.`).join('')}</p>
 ${upstream.length ? `<p>Setups whose upstream changed during the batch:</p><ul>${upstream.map(u => `<li>${e(u.name)} (${e(u.source)}): ${u.versions.map(v => `skill folder ${e(v.skill_folder)} (SKILL.md ${e(v.skill_md)})${v.commits.length ? ` (commit ${e(v.commits.join(', '))})` : ' (commit unknown)'}: ${v.pages} page${v.pages > 1 ? 's' : ''}`).join('; ')}</li>`).join('')}</ul>` : '<p>No setup changed upstream during the batch.</p>'}
 <h2>The wall</h2>
 <select id="fs"><option value="">All setups</option>${summary.map(s => `<option value="${e(s.entrant)}">${e(s.name)}</option>`).join('')}</select>

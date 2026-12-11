@@ -33,6 +33,13 @@ timeouts:
 
 # Costs are what Claude Code reports. On a subscription that is the API-equivalent
 # price, not money spent; the report labels it that way.
+# List prices ($ per million tokens), used only to estimate the cost of a Claude page that was
+# cut off (Claude Code writes no cost without its result event). Opus 5.5: input $4, output
+# $20; cache read 0.1x input, cache write 1.25x input (5-minute cache). Checked on 261 prod-1
+# pages with a reported cost: these rates give $473.50 vs $473.25 reported.
+pricing:
+  claude-opus-5-5: { input: 4, output: 20, cache_read: 0.4, cache_write: 5 }
+
 caps:
   per_page_usd: 0               # 0 = no cap; otherwise passed to claude --max-budget-usd
   total_usd: 0                  # stop scheduling new pages past this (0 = no cap)
