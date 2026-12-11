@@ -48,8 +48,15 @@ export async function formsCheck(page, url, received, brief) {
     let forms = await page.$$('form');
     let visibleForms = [];
     for (const f of forms) if (await usable(f)) visibleForms.push(f);
+    // A form whose action is the endpoint but is hidden (a dialog opened by "New item") while
+    // another form shows: open it too, not only when no form is visible.
+    const toEndpoint = async f => ((await f.getAttribute('action').catch(() => null)) || '').replace(/^https?:\/\/[^/]+/, '').replace(/\/$/, '') === spec.endpoint;
+    const hiddenTarget = async () => { for (const f of forms) if (await toEndpoint(f) && !(await usable(f))) return true; return false; };
+    const opened = async () => { for (const f of visibleForms) if (await toEndpoint(f)) return true; return false; };
     // Not visible? Try the buttons that usually open it (Add check, Contact, Talk to us...).
-    if (!visibleForms.length) {
+    const hiddenTargetAtStart = hiddenTarget();
+    if (!visibleForms.length || await hiddenTargetAtStart) {
+      await page.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => {}); // openers enabled once data loads
       // In-page links (#contact) and <details><summary> open forms too.
       const openers = await page.$$('button, a[href^="#"], a[role=button], summary, [data-open], [aria-haspopup], [aria-controls]');
       for (const o of openers) {
@@ -60,10 +67,13 @@ export async function formsCheck(page, url, received, brief) {
           forms = await page.$$('form');
           visibleForms = [];
           for (const f of forms) if (await usable(f)) visibleForms.push(f);
-          if (visibleForms.length) break;
+          if (visibleForms.length && (!(await hiddenTargetAtStart) || await opened())) break;
         }
       }
     }
+    // The form posting to the endpoint goes first.
+    const first = []; for (const f of visibleForms) if (await toEndpoint(f)) first.push(f);
+    visibleForms = [...first, ...visibleForms.filter(f => !first.includes(f))];
     const detail = { purpose: spec.purpose, endpoint: spec.endpoint, forms_on_page: forms.length, visible_forms: visibleForms.length, sent: false, fake_success: false, requests: [] };
     // Try each visible form until one reaches the endpoint.
     for (const f of visibleForms) {
