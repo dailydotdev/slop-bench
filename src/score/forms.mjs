@@ -50,7 +50,8 @@ export async function formsCheck(page, url, received, brief) {
     for (const f of forms) if (await usable(f)) visibleForms.push(f);
     // Not visible? Try the buttons that usually open it (Add check, Contact, Talk to us...).
     if (!visibleForms.length) {
-      const openers = await page.$$('button, a[href="#"], a[role=button], [data-open], [aria-haspopup]');
+      // In-page links (#contact) and <details><summary> open forms too.
+      const openers = await page.$$('button, a[href^="#"], a[role=button], summary, [data-open], [aria-haspopup], [aria-controls]');
       for (const o of openers) {
         const label = ((await o.innerText().catch(() => '')) || '').toLowerCase();
         if (/add|new|create|contact|talk|sales|get in touch|sign ?up|start|join|request/.test(label)) {
