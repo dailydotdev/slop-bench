@@ -58,7 +58,8 @@ timeouts:
 # pages with a reported cost: these rates give $473.50 vs $473.25 reported.
 pricing:
   claude-opus-5-5: { input: 4, output: 20, cache_read: 0.4, cache_write: 5 }
-  # Fable 5.2: $8 / $40; cache read/write assumed 0.1x / 1.25x input like Opus (check against reported pages).
+  # Fable 5.2: $8 / $40; cache read/write assumed 0.1x / 1.25x input like Opus.
+  # Checked on the 50 models-1 Fable pages: these rates give $78.91 vs $81.31 reported (-3%).
   claude-fable-5-2: { input: 8, output: 40, cache_read: 0.8, cache_write: 10 }
 
 caps:
