@@ -82,7 +82,7 @@ export async function runInSandbox({ bench, job, runDir, isolation, mode, batch 
     const env = mode === 'mock' ? {} : { ...authEnv(bench, job.agent_kind) };
     for (const k of d.pass_env || []) if (process.env[k]) env[k] = process.env[k];
     for (const k of Object.keys(env)) args.push('-e', k);    // value comes from our env, never the command line
-    args.push(d.image, 'node', '/bench/runner/driver.mjs', '/bench/job.json', '/work', '/out');
+    args.push(job.image || d.image, 'node', '/bench/runner/driver.mjs', '/bench/job.json', '/work', '/out'); // per-agent image (bench.yaml agents.<a>.image)
     const timer = setTimeout(() => spawn('docker', ['kill', name]), hardTimeoutMs);
     const r = await run('docker', args, { env: { ...process.env, ...env } }, join(runDir, 'sandbox.log'));
     clearTimeout(timer);

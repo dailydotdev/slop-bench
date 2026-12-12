@@ -29,6 +29,15 @@ const opt = name => { const i = argv.indexOf('--' + name); return i >= 0 ? (argv
 const list = v => (typeof v === 'string' ? v.split(',').map(s => s.trim()).filter(Boolean) : undefined);
 
 const bench = loadBench();
+// --variant codex=astra: use an agent's `variants:` entry from bench.yaml (model, effort, CLI
+// version, runner image) instead of its defaults. A batch keeps the settings it was locked with.
+for (const v of (opt('variant') && opt('variant') !== true ? String(opt('variant')).split(',') : [])) {
+  const [a, name] = v.split('=');
+  const def = bench.agents[a]?.variants?.[name];
+  if (!def) throw new Error(`unknown variant ${v} (bench.yaml agents.${a}.variants: ${Object.keys(bench.agents[a]?.variants || {}).join(', ') || 'none'})`);
+  bench.agents[a] = { ...bench.agents[a], ...def, variant: name };
+}
+const agentImage = a => bench.agents[a]?.image || bench.docker?.image || 'thousand-page-runner:1';
 const allSetups = loadSetups();
 const allBriefs = loadBriefs();
 
@@ -105,6 +114,8 @@ function lock(batch, setups, agents) {
       old.queue_order = { mode: order, seed: old.queue_order?.seed ?? randomSeed(), set_at: new Date().toISOString() };
       writeAtomic(f, JSON.stringify(old, null, 2));
     }
+    const changed = agents.map(a => lockMismatch(old, a)).filter(Boolean);
+    if (changed.length) throw new Error(`batch ${batch} was locked with other agent settings (${changed.join('; ')}); start a new batch for them`);
     if (add.length) { old.agents = { ...(old.agents || { 'claude-code': { model: old.model, effort: old.effort, version: old.claude_code_version } }) }; for (const a of add) old.agents[a] = agentLock(a); writeAtomic(f, JSON.stringify(old, null, 2)); }
     return old;
   }
@@ -133,7 +144,12 @@ function lock(batch, setups, agents) {
   writeAtomic(f, JSON.stringify(data, null, 2));
   return data;
 }
-const agentLock = a => { const c = bench.agents[a]; return { model: c.model, effort: c.effort, cli: c.cli, version: c.version }; };
+const agentLock = a => { const c = bench.agents[a]; return { model: c.model, effort: c.effort, cli: c.cli, version: c.version, ...(c.variant ? { variant: c.variant } : {}), ...(c.image ? { image: c.image } : {}) }; };
+// An existing batch keeps its model, effort, CLI version and image: a resume with other settings is refused.
+const lockMismatch = (old, a) => { const l = old.agents?.[a]; if (!l) return null; const now = agentLock(a);
+  const diff = ['model', 'effort', 'version'].filter(k => l[k] && now[k] && l[k] !== now[k]);
+  if ((l.image || null) !== (now.image || null)) diff.push('image');
+  return diff.length ? `${a}: ${diff.map(k => `${k} ${l[k] ?? 'default'} → ${now[k] ?? 'default'}`).join(', ')}` : null; };
 
 function jobFor(cell, mode, extra = {}) {
   const a = bench.agents[cell.agent];
@@ -143,6 +159,7 @@ function jobFor(cell, mode, extra = {}) {
     mode,
     model: a.model,
     effort: a.effort,
+    image: agentImage(cell.agent),
     brief_id: cell.brief.id,
     setup: { id: cell.setup.id, install: cell.setup.install || [], verify: cell.setup.verify, files: cell.setup.files || {}, script: cell.setup.script },
     task: taskText(),
@@ -168,14 +185,14 @@ const sha16 = x => createHash('sha256').update(x).digest('hex').slice(0, 16);
 // a batch stopped early still has data for every setup. 'listed' keeps setup, brief, run order.
 const queueOrderWanted = () => (opt('queue-order') || bench.queue_order || 'run-shuffled') === 'listed' ? null : 'run-shuffled';
 const randomSeed = () => parseInt(createHash('sha256').update(String(Math.random()) + Date.now()).digest('hex').slice(0, 8), 16);
-let imageIdCache;
-const imageId = () => imageIdCache !== undefined ? imageIdCache : (imageIdCache = (() => { try { return execFileSync('docker', ['image', 'inspect', bench.docker?.image || 'thousand-page-runner:1', '--format', '{{.Id}}']).toString().trim().replace('sha256:', '').slice(0, 16); } catch { return null; } })());
+const imageIdCache = {};
+const imageId = agent => { const img = agentImage(agent); if (!(img in imageIdCache)) { try { imageIdCache[img] = execFileSync('docker', ['image', 'inspect', img, '--format', '{{.Id}}']).toString().trim().replace('sha256:', '').slice(0, 16); } catch { imageIdCache[img] = null; } } return imageIdCache[img]; };
 function fingerprint(cell) {
   const s = cell.setup, b = cell.brief;
   return {
     brief: sha16(Buffer.concat([Buffer.from(b.raw), ...(b.assets || []).map(a => readFileSync(a.abs))])),
     setup: sha16(JSON.stringify({ install: s.install || [], verify: s.verify || null, files: s.files || {}, files_rename: s.files_rename || null, script: s.script || null, followup: s.followup || null, task: taskText() })),
-    image: imageId(),
+    image: imageId(cell.agent),
   };
 }
 const sameFingerprint = (a, b) => a && b && a.brief === b.brief && a.setup === b.setup && a.image === b.image;

@@ -18,6 +18,18 @@ agents:
     # ChatGPT plan: CODEX_AUTH_JSON="$(base64 < ~/.codex/auth.json)". The driver writes it
     # to ~/.codex/auth.json inside the container. Or an API key in OPENAI_API_KEY.
     auth_env: [CODEX_AUTH_JSON, OPENAI_API_KEY]
+    # Not used unless asked for: `run --variant codex=astra` (a new batch; a locked batch refuses
+    # other settings). Ido, Dec 12: GPT-6.3 Astra (released Dec 11) needs Codex CLI >= 0.177.1 with
+    # a ChatGPT login; 0.172.0 answers "model is not supported". Image :2 = :1 with Codex 0.177.3
+    # (docker build ... --build-arg CODEX_VERSION=0.177.3 -t thousand-page-runner:2). Checked Dec 12:
+    # gpt-6.3-astra and gpt-6.2-sol both answer on :2. Astra efforts: low (default), medium, high,
+    # xhigh, max, ultra, persistent.
+    variants:
+      astra:
+        model: gpt-6.3-astra
+        effort: medium
+        version: 0.177.3
+        image: thousand-page-runner:2
 
 run_agents: [claude-code, codex]  # default for `run` and `plan`; override with --agents
 

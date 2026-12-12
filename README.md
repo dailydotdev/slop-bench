@@ -40,6 +40,10 @@ npm install
 npx playwright install chromium            # browser used for scoring on the host
 npm run vendor                             # Design Slop Cop at the pinned commit
 docker build -f docker/Dockerfile -t thousand-page-runner:1 .
+# Only for `run --variant codex=astra` (GPT-6.3 Astra needs Codex CLI >= 0.177.1). Ido, Dec 12:
+# take 0.177.3 now instead of waiting out the 7-day min-release-age (that rule lives in the host
+# ~/.npmrc; the image build pins exact versions, so this is the one package taken early).
+docker build -f docker/Dockerfile --build-arg CODEX_VERSION=0.177.3 -t thousand-page-runner:2 .
 
 export CLAUDE_CODE_OAUTH_TOKEN=...         # `claude setup-token` on the account used for the test
 export CODEX_AUTH_FILE=~/.codex/auth.json   # after `codex login` (ChatGPT plan); re-read for every page. Or CODEX_AUTH_JSON (base64) / OPENAI_API_KEY

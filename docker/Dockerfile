@@ -5,6 +5,8 @@ FROM ${BASE_IMAGE}
 
 ARG CLAUDE_CODE_VERSION=2.1.337
 ARG CODEX_VERSION=0.172.0
+# thousand-page-runner:2 is built with --build-arg CODEX_VERSION=0.177.3 (GPT-6.3 Astra, Ido Dec 12:
+# taken before the usual 7-day wait). :1 (0.172.0) is what prod-1 ran on; keep it.
 
 # Optional extra CA (only needed behind a TLS-inspecting proxy). Empty by default.
 COPY docker/extra-ca/ /usr/local/share/ca-certificates/extra/
