@@ -10,6 +10,13 @@ agents:
     version: 2.1.337            # docker/Dockerfile CLAUDE_CODE_VERSION
     # Subscription: `claude setup-token`, then export CLAUDE_CODE_OAUTH_TOKEN.
     auth_env: [CLAUDE_CODE_OAUTH_TOKEN, ANTHROPIC_API_KEY]
+    # Not used unless asked for: `run --variant claude-code=fable` (a new batch). Ido, Dec 12:
+    # Fable 5.2 for the control setups (batch models-1). Checked Dec 12: claude-fable-5-2 answers
+    # on Claude Code 2.1.337 (image :1), so no new image.
+    variants:
+      fable:
+        model: claude-fable-5-2
+        effort: medium
   codex:
     cli: codex
     model: gpt-6.2-sol          # Ido, Dec 9
@@ -51,6 +58,8 @@ timeouts:
 # pages with a reported cost: these rates give $473.50 vs $473.25 reported.
 pricing:
   claude-opus-5-5: { input: 4, output: 20, cache_read: 0.4, cache_write: 5 }
+  # Fable 5.2: $8 / $40; cache read/write assumed 0.1x / 1.25x input like Opus (check against reported pages).
+  claude-fable-5-2: { input: 8, output: 40, cache_read: 0.8, cache_write: 10 }
 
 caps:
   per_page_usd: 0               # 0 = no cap; otherwise passed to claude --max-budget-usd
