@@ -21,11 +21,16 @@ function walk(dir, out = []) {
   return out;
 }
 
-// Image-generator outputs named in a transcript (Codex JSONL; any agent's text works).
+// Image-generator outputs named in a transcript (Codex JSONL; any agent's text works). Codex
+// emits no item for an image_gen call in `codex exec --json`, so this counts the generated files
+// the agent names. GPT-6.3 Astra copies them with a glob (`cp ~/.codex/generated_images/*/*.png
+// site/factory.png`) or names only the session folder: that counts as at least one image.
 export function imageGenCalls(text) {
   const files = new Set(text.match(/\.codex\/generated_images\/[\w./-]+?\.(?:png|jpe?g|webp)/g) || []);
-  const items = (text.match(/"type":"image_gen(?:eration)?(?:_call)?"/g) || []).length;
-  return Math.max(files.size, items);
+  const items = (text.match(/"type":\s*"image_gen(?:eration)?(?:_call)?"/g) || []).length;
+  // A glob or a generator session folder (generated_images/<id>/) also shows a run of the generator.
+  const glob = /\.codex\/generated_images\/(?:[\w./-]*\*|[0-9a-f]{8}-[0-9a-f-]{8,})/.test(text);
+  return Math.max(files.size, items, glob ? 1 : 0);
 }
 
 export function generatedImages(runDir, brief) {
@@ -38,6 +43,8 @@ export function generatedImages(runDir, brief) {
     .map(({ f, bytes }) => ({ path: relative(site, f), bytes })) : [];
   const out = join(runDir, 'out');
   const transcript = existsSync(out) ? readdirSync(out).filter(f => /^turn-\d+\.jsonl$/.test(f)).map(f => readFileSync(join(out, f), 'utf8')).join('\n') : '';
-  const count = imageGenCalls(transcript);
+  // The driver lists ~/.codex/generated_images at the end of a run (pages built from Dec 13 on).
+  let listed = 0; try { listed = (JSON.parse(readFileSync(join(out, 'driver.json'), 'utf8')).codex_generated_images || []).length; } catch {}
+  const count = Math.max(imageGenCalls(transcript), listed);
   return { count, via: count ? 'image_gen' : files.length ? 'other' : null, files };
 }

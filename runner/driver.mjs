@@ -47,6 +47,9 @@ const record = {
 const save = () => {
   record.wall_ms = Date.now() - started;
   if (typeof codexAuthRefreshed === 'function' && record.codex_auth === 'chatgpt') record.codex_auth_refreshed = codexAuthRefreshed();
+  // What Codex's image generator saved this run. Its calls leave no item in `codex exec --json`
+  // (0.172.0 and 0.177.3), and an agent may copy the files with a glob, so list them here.
+  if (job.agent_kind === 'codex') { const g = join(HOME, '.codex', 'generated_images'); const ls = d => existsSync(d) ? readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? ls(join(d, e.name)) : [{ path: relative(g, join(d, e.name)), bytes: statSync(join(d, e.name)).size }]) : []; try { record.codex_generated_images = ls(g); } catch {} }
   const f = join(outDir, 'driver.json');
   writeFileSync(f + '.tmp', JSON.stringify(record, null, 2));
   renameSync(f + '.tmp', f);
