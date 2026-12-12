@@ -69,7 +69,7 @@ export async function scoreRun({ runDir, brief, browser, bench }) {
 
     // 2. Design Slop Cop (neutral, 14 patterns, 0-100; higher = more slop)
     const sc = await loadSlopCop();
-    const r = await sc.analyzePage(browser, server.url, sc.source, { screenshotDir: join(tmpdir(), 'tpt-slopcop') });
+    const r = await sc.analyzePage(browser, server.url, sc.source, { screenshotDir: join(tmpdir(), 'tpt-slopcop', basename(runDir)) });
     score.slopcop = r.error ? { error: r.error } : {
       score: r.score, tier: r.tierLabel || r.tier, flagged: r.patternsFlagged, total: r.patternsTotal,
       patterns: (r.patterns || []).filter(x => x.triggered).map(x => x.id),

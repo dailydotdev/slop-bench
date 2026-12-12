@@ -4,7 +4,7 @@
 //   plan     [--pilot] [--agents a,b] [--setups a,b] [--briefs x,y] [--runs N]   the matrix and what it would cost
 //   install  [--agents a,b] [--setups a,b]                          install each setup in a clean container and verify it
 //   run      --batch NAME [--pilot] [--agents a,b] [--mock] [--yes] [--no-wait]   build the pages (real agents need --yes)
-//   score    --batch NAME [--force]                                 screenshots + every check, per page
+//   score    --batch NAME [--force] [--agent A] [--concurrency N]   screenshots + every check, per page
 //   report   --batch NAME                                           CSV, ranking and the screenshot wall
 //   vote     --batch NAME [--pairs N]                               blind pairwise voting page
 //   tally    --batch NAME --votes file.json[,more.json]             ranking from votes
@@ -591,31 +591,42 @@ One line per finished page: OK, or what looks wrong (**BROKEN** = not built or s
 }
 
 // ---------- score ----------
+// --agent claude-code|codex limits it to one agent's pages; --concurrency N scores N pages at
+// once, each worker with its own browser (results are the same as one at a time).
 async function score() {
   const batch = opt('batch');
   const { chromium } = await import('playwright');
   const { scoreRun } = await import('./score/index.mjs');
-  const exe = process.env.BENCH_CHROME;
-  const browser = await chromium.launch(exe ? { executablePath: exe } : {});
-  const dirs = readdirSync(join(batchDir(batch), 'runs')).filter(d => !d.startsWith('.')).sort();
+  const launch = () => chromium.launch(process.env.BENCH_CHROME ? { executablePath: process.env.BENCH_CHROME } : {});
+  const agent = opt('agent');
+  const dirs = readdirSync(join(batchDir(batch), 'runs')).filter(d => !d.startsWith('.') && (!agent || parseRunId(d).agent === agent)).sort();
   const force = !!opt('force');
-  for (const id of dirs) {
-    const runDir = runDirOf(batch, id);
-    if (!force && existsSync(join(runDir, 'score.json'))) continue;
-    const d = readJSON(join(runDir, 'out', 'driver.json'));
-    if (d && REDO.includes(d.status)) { console.log(`${id}: ${d.status}, not scored (redone on resume)`); continue; }
-    const briefId = parseRunId(id).brief;
-    const brief = loadRunBrief(runDir, allBriefs.find(b => b.id === briefId));
-    let s = await scoreRun({ runDir, brief, browser, bench }).catch(e => ({ error: String(e.stack || e) }));
-    if (s.error && !stopping) { // one retry with a fresh browser
-      await browser.close().catch(() => {});
-      const { chromium } = await import('playwright'); browser = await chromium.launch(process.env.BENCH_CHROME ? { executablePath: process.env.BENCH_CHROME } : {});
-      s = await scoreRun({ runDir, brief, browser, bench }).catch(e => ({ error: String(e.stack || e) }));
+  const workers = Math.max(1, parseInt(opt('concurrency') || '1', 10));
+  let next = 0, stop = false;
+  for (const sig of ['SIGINT', 'SIGTERM']) process.once(sig, () => { stop = true; console.log(`${sig}: finishing the pages in progress`); });
+  async function worker() {
+    let browser = await launch();
+    while (next < dirs.length && !stop) {
+      const id = dirs[next++];
+      const runDir = runDirOf(batch, id);
+      if (!force && existsSync(join(runDir, 'score.json'))) continue;
+      const d = readJSON(join(runDir, 'out', 'driver.json'));
+      if (d && REDO.includes(d.status)) { console.log(`${id}: ${d.status}, not scored (redone on resume)`); continue; }
+      const briefId = parseRunId(id).brief;
+      const brief = loadRunBrief(runDir, allBriefs.find(b => b.id === briefId));
+      let s = await scoreRun({ runDir, brief, browser, bench }).catch(e => ({ error: String(e.stack || e) }));
+      if (s.error && !stop) { // one retry with a fresh browser
+        await browser.close().catch(() => {});
+        browser = await launch();
+        s = await scoreRun({ runDir, brief, browser, bench }).catch(e => ({ error: String(e.stack || e) }));
+      }
+      if (s.error) writeFileSync(join(runDir, 'score.json'), JSON.stringify(s, null, 2));
+      console.log(`${id}: ${s.built === false ? 'no page' : s.error ? 'ERROR ' + s.error.split('\n')[0] : `slopcop ${s.slopcop?.score ?? '?'} · axe ${s.axe?.violations ?? '?'} · invented ${s.invented?.social_proof_flags ?? '?'}+${s.invented?.invented_claims ?? '?'} · forms ${s.forms?.sent ?? '?'}/${s.forms?.expected ?? '?'}`}`);
     }
-    if (s.error) writeFileSync(join(runDir, 'score.json'), JSON.stringify(s, null, 2));
-    console.log(`${id}: ${s.built === false ? 'no page' : s.error ? 'ERROR ' + s.error.split('\n')[0] : `slopcop ${s.slopcop?.score ?? '?'} · axe ${s.axe?.violations ?? '?'} · invented ${s.invented?.social_proof_flags ?? '?'}+${s.invented?.invented_claims ?? '?'} · forms ${s.forms?.sent ?? '?'}/${s.forms?.expected ?? '?'}`}`);
+    await browser.close().catch(() => {});
   }
-  await browser.close();
+  await Promise.all(Array.from({ length: Math.min(workers, dirs.length) }, worker));
+  console.log(`scored ${dirs.length} page(s)${agent ? ` (${agent})` : ''} with ${workers} worker(s).`);
 }
 
 const commands = {
