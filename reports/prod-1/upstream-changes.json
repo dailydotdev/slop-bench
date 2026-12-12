@@ -1,0 +1,126 @@
+[
+  {
+    "entrant": "claude-code__emil-kowalski",
+    "name": "Emil Kowalski's skills (Claude Code)",
+    "source": "https://github.com/emilkowalski/skills",
+    "skill": "emil-design-eng",
+    "versions": [
+      {
+        "skill_folder": "6e8c1c7bf955",
+        "skill_md": "567ee91e85ce",
+        "pages": 4,
+        "commits": [
+          "5feb474"
+        ]
+      },
+      {
+        "skill_folder": "eaace7be0b4c",
+        "skill_md": "890c64090414",
+        "pages": 20,
+        "commits": [
+          "17a3441",
+          "8191efe",
+          "5eb02f7"
+        ]
+      },
+      {
+        "skill_folder": "c19eb6b33985",
+        "skill_md": "cdbfe467e6c9",
+        "pages": 1,
+        "commits": [
+          "0f2e23b..c81f8e8"
+        ]
+      }
+    ]
+  },
+  {
+    "entrant": "claude-code__impeccable",
+    "name": "Impeccable (Claude Code)",
+    "source": "https://github.com/pbakaus/impeccable",
+    "skill": "impeccable",
+    "versions": [
+      {
+        "skill_folder": "e1d843676ad6",
+        "skill_md": "202865e7b7d3",
+        "pages": 8,
+        "commits": []
+      },
+      {
+        "skill_folder": "e876af0137cf",
+        "skill_md": "3f44b2b16f25",
+        "pages": 15,
+        "commits": []
+      },
+      {
+        "skill_folder": "2c99fe9084b6",
+        "skill_md": "b883478f5fa1",
+        "pages": 2,
+        "commits": []
+      }
+    ]
+  },
+  {
+    "entrant": "codex__emil-kowalski",
+    "name": "Emil Kowalski's skills (Codex)",
+    "source": "https://github.com/emilkowalski/skills",
+    "skill": "emil-design-eng",
+    "versions": [
+      {
+        "skill_folder": "b2083934da73",
+        "skill_md": "567ee91e85ce",
+        "pages": 6,
+        "commits": [
+          "5feb474"
+        ]
+      },
+      {
+        "skill_folder": "98a155402846",
+        "skill_md": "890c64090414",
+        "pages": 18,
+        "commits": [
+          "8191efe"
+        ]
+      },
+      {
+        "skill_folder": "584f1f391bf6",
+        "skill_md": "cdbfe467e6c9",
+        "pages": 1,
+        "commits": [
+          "0f2e23b..c81f8e8"
+        ]
+      }
+    ]
+  },
+  {
+    "entrant": "codex__impeccable",
+    "name": "Impeccable (Codex)",
+    "source": "https://github.com/pbakaus/impeccable",
+    "skill": "impeccable",
+    "versions": [
+      {
+        "skill_folder": "9c245c649e4d",
+        "skill_md": "7c9415f02729",
+        "pages": 8,
+        "commits": []
+      },
+      {
+        "skill_folder": "bc988eb9ef88",
+        "skill_md": "7b234cebf0ee",
+        "pages": 2,
+        "commits": []
+      },
+      {
+        "skill_folder": "0fc8d930aace",
+        "skill_md": "a11f791e6224",
+        "pages": 13,
+        "commits": []
+      },
+      {
+        "skill_folder": "234864625e07",
+        "skill_md": "db67462efc8b",
+        "pages": 2,
+        "commits": []
+      }
+    ]
+  }
+]
