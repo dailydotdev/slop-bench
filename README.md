@@ -2,9 +2,9 @@
 
 **We had AI build 1,100 websites to find out what actually stops AI slop.**
 
-| 1,100 | 2.0B | 1,956 | $1,040 |
+| 1,100 | 2.0B | 1,956 | $1,336 |
 |---|---|---|---|
-| websites built | tokens used | AI tells caught | spent on Claude |
+| websites built | tokens used | AI tells caught | in API costs |
 
 Most AI-built sites look the same: purple gradients, pill badges over the headline, made-up stats. Plenty of skills promise to fix that. We tested 18 of them in Claude Code and OpenAI's Codex, plus a run with no skill and a run with a single line of text. Every setup built the same 5 pages, 5 times each, and every page went through the same checks.
 
@@ -45,30 +45,30 @@ Avoid unnecessary secondary labels and descriptions. Let the layout do the expla
 <details>
 <summary><b>All 20 setups on Opus 5.5 and GPT-6.2 Sol</b></summary>
 
-Sorted by the Opus 5.5 score. Rank on each model is in brackets. Claude Code reports what each page would cost at API prices. Codex doesn't, so Codex has no cost column. "Made-up claims" is the share of pages with a claim, number or testimonial that wasn't in the brief.
+Sorted by the Opus 5.5 score. Rank on each model is in brackets. Claude Code reports what each page would cost at API prices. Codex only reports tokens, so its cost is our estimate from those tokens at OpenAI's API list prices for GPT-6.2 Sol ($2 per million input tokens, $0.10 cached, $10 output). We ran Codex on a ChatGPT plan, so nothing was billed per token. "Made-up claims" is the share of pages with a claim, number or testimonial that wasn't in the brief.
 
-| Setup | Opus 5.5 score | GPT-6.2 Sol score | Claude cost for 25 pages | Made-up claims (Opus / Sol) |
+| Setup | Opus 5.5 score | GPT-6.2 Sol score | Cost for 25 pages (Opus / Sol) | Made-up claims (Opus / Sol) |
 |---|---:|---:|---:|---:|
-| [unslop (heydamir)](https://github.com/heydamir/unslop) | 5.4 (#1) | 9.6 (#3) | $66 | 16% / 16% |
-| [anti-ui-slop (UIZZE)](https://github.com/github/awesome-copilot) | 5.9 (#2) | 17.8 (#13) | $18 | 24% / 8% |
-| [Emil Kowalski's skills](https://github.com/emilkowalski/skills) | 7.0 (#3) | 20.0 (#18) | $26 | 20% / 16% |
-| [Refero skill](https://github.com/referodesign/refero_skill) | 7.0 (#4) | 15.4 (#11) | $24 | 28% / 16% |
-| [frontend-design-deslop (samber)](https://github.com/samber/cc-skills) | 7.3 (#5) | 9.6 (#4) | $36 | 20% / 8% |
-| [ui-skills (ibelick)](https://github.com/ibelick/ui-skills) | 8.4 (#6) | 19.1 (#16) | $18 | 12% / 12% |
-| [Unslop UI playbook](https://github.com/JCarterJohnson/vibecoded-design-tells) | 8.4 (#7) | 11.8 (#7) | $20 | 24% / 12% |
-| [One-line prompt](https://x.com/luinlee/status/2113085361836744764) | 8.5 (#8) | 18.8 (#14) | $12 | 12% / 12% |
-| [Google Modern Web Guidance](https://developer.chrome.com/docs/modern-web-guidance/get-started) | 9.8 (#9) | 20.8 (#19) | $28 | 12% / 16% |
-| [Hallmark](https://github.com/Nutlope/hallmark) | 10.1 (#10) | 11.0 (#6) | $54 | 12% / 16% |
-| [huashu-design](https://github.com/alchaincyf/huashu-design) | 10.4 (#11) | 17.0 (#12) | $34 | 16% / 12% |
-| [Anthropic frontend-design](https://github.com/anthropics/claude-plugins-official) | 10.7 (#12) | 14.6 (#9) | $21 | 20% / 8% |
-| [Google DESIGN.md spec](https://github.com/google-labs-code/design.md) | 11.6 (#13) | 7.3 (#1) | $44 | 16% / 12% |
-| **No skill** (baseline) | 12.5 (#14) | 19.0 (#15) | $15 | 20% / 12% |
-| [tastemaker](https://github.com/codeswithroh/tastemaker) | 13.6 (#15) | 15.0 (#10) | $59 | 44% / 16% |
-| [Impeccable](https://github.com/pbakaus/impeccable) | 14.1 (#16) | 8.1 (#2) | $150 | 24% / 12% |
-| [Borrowed brand DESIGN.md (Linear)](https://github.com/VoltAgent/awesome-design-md) | 15.5 (#17) | 19.6 (#17) | $22 | 20% / 12% |
-| [ux-skill (Laith0003)](https://github.com/Laith0003/ux-skill) | 16.8 (#18) | 10.7 (#5) | $107 | 48% / 16% |
-| [UI UX Pro Max](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) | 17.6 (#19) | 21.7 (#20) | $30 | 20% / 16% |
-| [Taste Skill](https://github.com/Leonxlnx/taste-skill) | 19.0 (#20) | 14.4 (#8) | $176 | 44% / 20% |
+| [unslop (heydamir)](https://github.com/heydamir/unslop) | 5.4 (#1) | 9.6 (#3) | $66 / $20 | 16% / 16% |
+| [anti-ui-slop (UIZZE)](https://github.com/github/awesome-copilot) | 5.9 (#2) | 17.8 (#13) | $18 / $7 | 24% / 8% |
+| [Emil Kowalski's skills](https://github.com/emilkowalski/skills) | 7.0 (#3) | 20.0 (#18) | $26 / $8 | 20% / 16% |
+| [Refero skill](https://github.com/referodesign/refero_skill) | 7.0 (#4) | 15.4 (#11) | $24 / $9 | 28% / 16% |
+| [frontend-design-deslop (samber)](https://github.com/samber/cc-skills) | 7.3 (#5) | 9.6 (#4) | $36 / $10 | 20% / 8% |
+| [ui-skills (ibelick)](https://github.com/ibelick/ui-skills) | 8.4 (#6) | 19.1 (#16) | $18 / $9 | 12% / 12% |
+| [Unslop UI playbook](https://github.com/JCarterJohnson/vibecoded-design-tells) | 8.4 (#7) | 11.8 (#7) | $20 / $7 | 24% / 12% |
+| [One-line prompt](https://x.com/luinlee/status/2113085361836744764) | 8.5 (#8) | 18.8 (#14) | $12 / $7 | 12% / 12% |
+| [Google Modern Web Guidance](https://developer.chrome.com/docs/modern-web-guidance/get-started) | 9.8 (#9) | 20.8 (#19) | $28 / $10 | 12% / 16% |
+| [Hallmark](https://github.com/Nutlope/hallmark) | 10.1 (#10) | 11.0 (#6) | $54 / $14 | 12% / 16% |
+| [huashu-design](https://github.com/alchaincyf/huashu-design) | 10.4 (#11) | 17.0 (#12) | $34 / $28 | 16% / 12% |
+| [Anthropic frontend-design](https://github.com/anthropics/claude-plugins-official) | 10.7 (#12) | 14.6 (#9) | $21 / $7 | 20% / 8% |
+| [Google DESIGN.md spec](https://github.com/google-labs-code/design.md) | 11.6 (#13) | 7.3 (#1) | $44 / $11 | 16% / 12% |
+| **No skill** (baseline) | 12.5 (#14) | 19.0 (#15) | $15 / $7 | 20% / 12% |
+| [tastemaker](https://github.com/codeswithroh/tastemaker) | 13.6 (#15) | 15.0 (#10) | $59 / $14 | 44% / 16% |
+| [Impeccable](https://github.com/pbakaus/impeccable) | 14.1 (#16) | 8.1 (#2) | $150 / $24 | 24% / 12% |
+| [Borrowed brand DESIGN.md (Linear)](https://github.com/VoltAgent/awesome-design-md) | 15.5 (#17) | 19.6 (#17) | $22 / $7 | 20% / 12% |
+| [ux-skill (Laith0003)](https://github.com/Laith0003/ux-skill) | 16.8 (#18) | 10.7 (#5) | $107 / $10 | 48% / 16% |
+| [UI UX Pro Max](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) | 17.6 (#19) | 21.7 (#20) | $30 / $8 | 20% / 16% |
+| [Taste Skill](https://github.com/Leonxlnx/taste-skill) | 19.0 (#20) | 14.4 (#8) | $176 / $51 | 44% / 20% |
 
 </details>
 
@@ -89,7 +89,7 @@ The full method, including the fairness rules and how runs are scheduled and ret
 
 ## Run it yourself
 
-You need Docker, Node 20+, and a Claude Code and/or Codex login. A full run is expensive. Our 1,000 pages took about 3 days, $959 of Claude usage and 1 billion Codex tokens, so start with one setup.
+You need Docker, Node 20+, and a Claude Code and/or Codex login. A full run is expensive. Our 1,000 pages took about 3 days, $959 of Claude usage and 1 billion Codex tokens (about $270 at API prices), so start with one setup.
 
 ```bash
 npm install
