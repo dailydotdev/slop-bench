@@ -85,7 +85,7 @@ The full method, including the fairness rules and how runs are scheduled and ret
 
 - [`reports/prod-1/`](reports/prod-1): 1,000 pages, Opus 5.5 and GPT-6.2 Sol across all 20 setups. Open `index.html` for the ranking and a wall of every page. `pages.csv` has one row per page, `setups.csv` a ranking by median score, and `tells.csv` the AI tells each setup leaves behind.
 - [`reports/models-1/`](reports/models-1): 100 pages, Fable 5.2 and GPT-6.3 Astra, compared with the older models in `compare.html`.
-- The raw data has every page's HTML, the full agent conversation, screenshots and scores. *(Hugging Face link coming at launch.)*
+- [The raw data on Hugging Face](https://huggingface.co/datasets/dailydotdev/slop-bench) has all 1,100 pages: the HTML, the full agent conversation, screenshots at three widths and every score. You can browse the first screens and scores in the dataset viewer, or download any page's archive.
 
 ## Run it yourself
 
