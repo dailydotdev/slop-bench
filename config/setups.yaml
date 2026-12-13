@@ -9,7 +9,7 @@
 #                 `answers` = fixed replies used when that turn ends with a question
 #   source        repo whose HEAD commit is recorded in the batch lock file
 #   status        pilot | ready | verify   (verify = install or script not confirmed yet)
-#   script_review who signed off on the script (Ido reviews every one before a paid run)
+#   script_review who signed off on the script (every script is reviewed before a paid run)
 #   codex         how the setup runs on Codex (bench.yaml agents). Keys: same (nothing Claude-specific),
 #                 install / verify / files / script (replace the Claude Code ones), files_rename
 #                 (e.g. CLAUDE.md -> AGENTS.md), replace (text swaps in each turn, e.g. "/x " -> "$x "),
@@ -18,7 +18,7 @@
 # Rules that hold for every setup (README "Fairness"):
 #   same model, effort, Claude Code version, brief, task text and default follow-up answer;
 #   the AskUserQuestion tool is off for everyone so questions arrive as text we can answer;
-#   no setup of our own enters (Ido, Dec 9).
+#   no setup of our own enters.
 
 defaults:
   followup: prompts/followup-default.md
@@ -33,7 +33,7 @@ setups:
     script:
       - say: "{{TASK}}"
     status: pilot
-    script_review: Ido, 2026-12-09
+    script_review: daily.dev, 2026-12-09
     codex:
       same: true
 
@@ -49,7 +49,7 @@ setups:
     script:
       - say: "{{TASK}}"
     status: pilot
-    script_review: Ido, 2026-12-09
+    script_review: daily.dev, 2026-12-09
     codex:
       # The post's own instruction: the line goes in AGENTS.md, which Codex reads.
       files_rename: { CLAUDE.md: AGENTS.md }
@@ -72,7 +72,7 @@ setups:
           - "Everything I have is in BRIEF.md: no screenshots, photos, logos or quotes beyond it. Go ahead."
           - "Go ahead with what you recommend and finish the page."
     status: pilot
-    script_review: Ido, 2026-12-09
+    script_review: daily.dev, 2026-12-09
     codex:
       # skills CLI with --agent codex puts SKILL.md in ~/.agents/skills, where Codex reads it.
       install:
@@ -104,7 +104,7 @@ setups:
         answers:
           - "Go ahead with what you recommend and finish the page."
     status: pilot
-    script_review: Ido, 2026-12-09
+    script_review: daily.dev, 2026-12-09
     codex:
       # Installs the skill to ~/.agents/skills and its design hook to ~/.codex/hooks.json.
       install:
@@ -223,7 +223,7 @@ setups:
       - say: "{{TASK}}"
     status: verify
     codex:
-      # Ido, Dec 9: ported. ccplaybooks has no Codex installer; the playbook it writes to
+      # Ported. ccplaybooks has no Codex installer; the playbook it writes to
       # CLAUDE.md (self-contained, no referenced files) is moved to AGENTS.md, the file Codex reads.
       install:
         - npx -y ccplaybooks add unslop-ui && mv CLAUDE.md AGENTS.md
@@ -375,7 +375,7 @@ setups:
     kind: design-file
     source: https://github.com/VoltAgent/awesome-design-md
     notes: >-
-      Ido (Dec 9): use one brand, Linear, labeled "borrow a famous brand's design". README usage: copy a
+      One brand, Linear, labeled "borrow a famous brand's design". README usage: copy a
       brand's DESIGN.md into the project root and tell the agent to build UI that follows it. Linear's file is
       near-black with a lavender accent, so expect perma-dark and vibe-purple tells by design.
     install:
@@ -392,7 +392,7 @@ setups:
     kind: design-file
     source: https://github.com/google-labs-code/design.md
     notes: >-
-      Ido (Dec 9): written at run time by the agent, not prewritten by us (a prewritten file would be our own
+      Written at run time by the agent, not prewritten by us (a prewritten file would be our own
       design entering the test). The CLI prints the spec and lints the file.
     install:
       - npm i -g @google/design.md@0.4.0
@@ -439,7 +439,7 @@ setups:
     name: extract-taste (ibelick)
     kind: skill
     source: https://github.com/ibelick/skills
-    notes: Candidate found on daily.dev Dec 9. It extracts tokens from a real site, so it needs a reference URL. Left out of v1 (Ido, Dec 9); ibelick is in via ui-skills.
+    notes: Candidate found on daily.dev Dec 9. It extracts tokens from a real site, so it needs a reference URL. Left out of v1; ibelick is in via ui-skills.
     install:
       - npx -y skills@1.10.1 add ibelick/skills --skill extract-taste -g --agent claude-code -y
     script:

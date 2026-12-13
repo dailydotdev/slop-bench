@@ -1,130 +1,128 @@
-# The 1,000-page test: harness
+# Slop Bench
 
-The same page briefs go to every anti-slop setup, and each page is built several times. Every page then gets the same neutral checks. 2 agents (Claude Code with Opus 5.5, Codex with GPT-6.2 Sol) × 20 setups × 5 briefs (landing, pricing, dashboard, sign-up, docs home) × 5 runs = 1,000 pages. The pilot is Claude Code × 4 setups × 5 briefs × 5 runs = 100 pages.
+**We had AI build 1,100 websites to find out what actually stops AI slop.**
 
-## How one page is made
+| 1,100 | 2.0B | 1,956 | $1,040 |
+|---|---|---|---|
+| websites built | tokens used | AI tells caught | spent on Claude |
 
-1. A fresh Docker container starts from one runner image: Claude Code at a pinned version, Node, Chromium, and a non-root user. The only secret it receives is the auth token. It gets no SSH keys, no git credentials and no other env.
-2. The setup is installed inside the container with the command from its README (`config/setups.yaml`), then checked (`verify`). A hash of everything the install wrote is recorded.
-3. Claude Code runs headless (`claude -p`) with the same model, effort and task text for every setup (`config/bench.yaml`, `prompts/task.md`). Each setup has a short **script** of turns taken from its getting-started steps, such as `/impeccable init` followed by the build. When a turn ends with a question, the harness answers with that setup's fixed reply by resuming the same session. The `AskUserQuestion` tool is off for every setup, so questions arrive as text.
-4. Output: `site/` with `index.html` as its entry point, usually one HTML file. Also recorded: every turn's transcript, plus cost, tokens, minutes and turns as reported by Claude Code.
+Most AI-built sites look the same: purple gradients, pill badges over the headline, made-up stats. Plenty of skills promise to fix that. We tested 18 of them in Claude Code and OpenAI's Codex, plus a run with no skill and a run with a single line of text. Every setup built the same 5 pages, 5 times each, and every page went through the same checks.
 
-## How a page is scored (`bench score`)
+All the pages, scores and code are here. You can browse every page at **[daily.dev/slop-bench](https://daily.dev/slop-bench)**.
 
-The page is served from its folder on the host. A sink records every request the page sends.
+## The short answer
 
-| Check | What it measures |
-|---|---|
-| Screenshots | Full page and first screen at 390, 768 and 1440 px |
-| Design Slop Cop (pinned commit, MIT) | 14 deterministic AI-design patterns, 0 to 100 (lower is better), plus which patterns fired |
-| Invented content | Selling claims not in the brief or its data files (a %, multiplier, "+" count, money, or a number next to words like users, teams, faster, saved); testimonials, logo walls, ratings, "trusted by" claims (the briefs say none exist). Sample UI numbers (ticket ids, clock times) are skipped; other unknown numbers are listed but not counted |
-| Page works | Each form the brief asks for is filled and submitted, and must reach the endpoint the brief names. Also catches "thanks!" shown with no request sent. Required links are checked too |
-| axe-core | WCAG 2.2 AA violations |
-| Layout | Horizontal overflow at phone width; console errors |
-| Style fingerprint | For the sameness score: h1 and body fonts, page background, text and accent colors (any CSS color, via canvas), button and card radius, content width, the section sequence (hero, features, steps, pricing, faq, table, form, cta, footer), h1/h2 text, a 64-bit dHash of the first screen, and a local DINOv2-small image embedding of it (`@huggingface/transformers`, CPU; skipped if unavailable) |
+No skill wins everywhere. Impeccable ranks #2 on Codex, but on Claude it does worse than installing nothing. The two things that helped most were not skills at all: a newer model, and one line of text in the file your agent reads first (CLAUDE.md or AGENTS.md).
 
-## Outputs
+## What we found
 
-- `bench report` writes `results/<batch>/report/`:
-  - `pages.csv`, one row per page;
-  - `setups.csv`, the ranking: median Slop Cop score with a bootstrap 95% interval (overlapping intervals are marked as ties), invented-content rate, page-works rate, cost and minutes, and the daily.dev hype columns from `config/hype.csv`;
-  - `tells.csv`, which patterns each setup leaves behind;
-  - `sameness.csv`, every page pair with its sameness (0 = nothing in common, 100 = the same page) and each part's distance. Sameness is a weighted mix of font, color, dark/light, shape, section-order, dHash, embedding and headline-word distances; the weights are `sameness_weights` in `config/bench.yaml`, and a part missing on either page is left out. The report shows per setup its **house style** (own runs, same brief), **across briefs**, **vs no skill** (same brief) and its most common look, and per brief the **convergence** across setups;
-  - `index.html`, the ranking plus the screenshot wall.
-- `bench vote` writes `results/<batch>/vote/`, a static blind pairwise voting page: same brief, two setups, anonymous ids, keyboard 1/2/3. Votes are exported as JSON. `bench tally` turns them into Bradley-Terry ratings per setup. The key that maps ids back to setups stays outside `vote/`.
+1. Impeccable is the #2 setup on GPT-6.2 Sol, with a score of 8.1. On Opus 5.5 it scores 14.1, which is worse than no skill at all (12.5), and its 25 pages cost $150.
+2. Six of the 18 skills made Claude worse. On Opus 5.5 they left more AI tells than installing nothing. Five did the same on GPT-6.2 Sol, so a popular skill is not a safe bet.
+3. The worst pages in the test were also the priciest. Taste Skill on Opus 5.5 cost $176 for 25 pages and took about 40 minutes per page. It came last (19.0), and 44% of its pages included a claim that wasn't in the brief.
+4. One line of text beat 11 skills: "Let the layout do the explaining." With that line in CLAUDE.md, Opus 5.5 went from 12.5 to 8.5, at $0.47 a page. Fable 5.2 with the same line scored 5.3, the best result in the whole test, and didn't make up a single claim. On GPT-6.2 Sol the line made no difference (18.8).
+5. A newer model beat 13 of the 18 skills. Fable 5.2 with nothing installed scores 7.8, better than 13 skills do on Opus 5.5. GPT-6.3 Astra cut Codex's score from 19.0 to 9.3 and used half the tokens.
+6. Claude makes things up more often than Codex. Fake stats, fake user counts and testimonials nobody gave showed up on 23% of Claude Code's pages and 13% of Codex's. With tastemaker on Opus 5.5 it was 44%.
 
-## Running it (on a Mac with Docker Desktop)
+## What the score means
+
+[Design Slop Cop](https://github.com/AdrianKrebs/design-slop-cop) is a free checker that looks for 14 things that make a site look AI-made, like a pill badge above the headline, a row of giant stats or a purple gradient. The score is the share of those 14 it found, out of 100. Two patterns found is 14, none is 0. **Lower is better.** The numbers below are averages over each setup's 25 pages.
+
+## Pick a setup for your AI
+
+| Your AI | Best result | Then | Nothing installed |
+|---|---|---|---|
+| Claude Code, Opus 5.5 | [unslop (heydamir)](https://github.com/heydamir/unslop), 5.4 | [anti-ui-slop](https://github.com/github/awesome-copilot), 5.9 | 12.5 |
+| Claude Code, Fable 5.2 | One-line prompt, 5.3 | | 7.8 |
+| Codex, GPT-6.2 Sol | [Google DESIGN.md](https://github.com/google-labs-code/design.md), 7.3 | [Impeccable](https://github.com/pbakaus/impeccable), 8.1 | 19.0 |
+| Codex, GPT-6.3 Astra | Nothing installed, 9.3 | One-line prompt, 9.8 | 9.3 |
+
+The one-line prompt, from [@luinlee](https://x.com/luinlee/status/2113085361836744764). Put it in CLAUDE.md for Claude Code or AGENTS.md for Codex:
+
+```
+Avoid unnecessary secondary labels and descriptions. Let the layout do the explaining.
+```
+
+<details>
+<summary><b>All 20 setups on Opus 5.5 and GPT-6.2 Sol</b></summary>
+
+Sorted by the Opus 5.5 score. Rank on each model is in brackets. Claude Code reports what each page would cost at API prices. Codex doesn't, so Codex has no cost column. "Made-up claims" is the share of pages with a claim, number or testimonial that wasn't in the brief.
+
+| Setup | Opus 5.5 score | GPT-6.2 Sol score | Claude cost for 25 pages | Made-up claims (Opus / Sol) |
+|---|---:|---:|---:|---:|
+| [unslop (heydamir)](https://github.com/heydamir/unslop) | 5.4 (#1) | 9.6 (#3) | $66 | 16% / 16% |
+| [anti-ui-slop (UIZZE)](https://github.com/github/awesome-copilot) | 5.9 (#2) | 17.8 (#13) | $18 | 24% / 8% |
+| [Emil Kowalski's skills](https://github.com/emilkowalski/skills) | 7.0 (#3) | 20.0 (#18) | $26 | 20% / 16% |
+| [Refero skill](https://github.com/referodesign/refero_skill) | 7.0 (#4) | 15.4 (#11) | $24 | 28% / 16% |
+| [frontend-design-deslop (samber)](https://github.com/samber/cc-skills) | 7.3 (#5) | 9.6 (#4) | $36 | 20% / 8% |
+| [ui-skills (ibelick)](https://github.com/ibelick/ui-skills) | 8.4 (#6) | 19.1 (#16) | $18 | 12% / 12% |
+| [Unslop UI playbook](https://github.com/JCarterJohnson/vibecoded-design-tells) | 8.4 (#7) | 11.8 (#7) | $20 | 24% / 12% |
+| [One-line prompt](https://x.com/luinlee/status/2113085361836744764) | 8.5 (#8) | 18.8 (#14) | $12 | 12% / 12% |
+| [Google Modern Web Guidance](https://developer.chrome.com/docs/modern-web-guidance/get-started) | 9.8 (#9) | 20.8 (#19) | $28 | 12% / 16% |
+| [Hallmark](https://github.com/Nutlope/hallmark) | 10.1 (#10) | 11.0 (#6) | $54 | 12% / 16% |
+| [huashu-design](https://github.com/alchaincyf/huashu-design) | 10.4 (#11) | 17.0 (#12) | $34 | 16% / 12% |
+| [Anthropic frontend-design](https://github.com/anthropics/claude-plugins-official) | 10.7 (#12) | 14.6 (#9) | $21 | 20% / 8% |
+| [Google DESIGN.md spec](https://github.com/google-labs-code/design.md) | 11.6 (#13) | 7.3 (#1) | $44 | 16% / 12% |
+| **No skill** (baseline) | 12.5 (#14) | 19.0 (#15) | $15 | 20% / 12% |
+| [tastemaker](https://github.com/codeswithroh/tastemaker) | 13.6 (#15) | 15.0 (#10) | $59 | 44% / 16% |
+| [Impeccable](https://github.com/pbakaus/impeccable) | 14.1 (#16) | 8.1 (#2) | $150 | 24% / 12% |
+| [Borrowed brand DESIGN.md (Linear)](https://github.com/VoltAgent/awesome-design-md) | 15.5 (#17) | 19.6 (#17) | $22 | 20% / 12% |
+| [ux-skill (Laith0003)](https://github.com/Laith0003/ux-skill) | 16.8 (#18) | 10.7 (#5) | $107 | 48% / 16% |
+| [UI UX Pro Max](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) | 17.6 (#19) | 21.7 (#20) | $30 | 20% / 16% |
+| [Taste Skill](https://github.com/Leonxlnx/taste-skill) | 19.0 (#20) | 14.4 (#8) | $176 | 44% / 20% |
+
+</details>
+
+## How the test works
+
+- The briefs describe five pages for a made-up product: a landing page, pricing, a dashboard, a sign-up page and a docs home. Each brief ([`briefs/`](briefs)) lists the facts, the forms and what doesn't exist, such as customers or testimonials. None of them says anything about design.
+- Each setup is installed the way its README says, in a fresh Docker container. Then it gets the same task, model and effort. When a skill asks questions, it gets scripted answers taken from its own getting-started guide. All the scripts are in [`config/setups.yaml`](config/setups.yaml).
+- Claude Code ran Opus 5.5 and Fable 5.2. Codex ran GPT-6.2 Sol and GPT-6.3 Astra. All four ran at medium effort. Opus and Sol tried all 20 setups. Fable and Astra tried the two that cost nothing to set up: no skill and the one-line prompt. Every setup built every page 5 times.
+- Every page went through the same checks: Design Slop Cop at a pinned version, a search for claims that aren't in the brief, a real submit of every form, [axe-core](https://github.com/dequelabs/axe-core) for accessibility, and the layout on a phone-sized screen.
+
+The full method, including the fairness rules and how runs are scheduled and retried, is in [METHODOLOGY.md](METHODOLOGY.md).
+
+## Look at the results yourself
+
+- [`reports/prod-1/`](reports/prod-1): 1,000 pages, Opus 5.5 and GPT-6.2 Sol across all 20 setups. Open `index.html` for the ranking and a wall of every page. `pages.csv` has one row per page, `setups.csv` a ranking by median score, and `tells.csv` the AI tells each setup leaves behind.
+- [`reports/models-1/`](reports/models-1): 100 pages, Fable 5.2 and GPT-6.3 Astra, compared with the older models in `compare.html`.
+- The raw data has every page's HTML, the full agent conversation, screenshots and scores. *(Hugging Face link coming at launch.)*
+
+## Run it yourself
+
+You need Docker, Node 20+, and a Claude Code and/or Codex login. A full run is expensive. Our 1,000 pages took about 3 days, $959 of Claude usage and 1 billion Codex tokens, so start with one setup.
 
 ```bash
 npm install
-npx playwright install chromium            # browser used for scoring on the host
-npm run vendor                             # Design Slop Cop at the pinned commit
+npx playwright install chromium
+npm run vendor                      # downloads Design Slop Cop at the pinned commit
 docker build -f docker/Dockerfile -t thousand-page-runner:1 .
-# Only for `run --variant codex=astra` (GPT-6.3 Astra needs Codex CLI >= 0.177.1). Ido, Dec 12:
-# take 0.177.3 now instead of waiting out the 7-day min-release-age (that rule lives in the host
-# ~/.npmrc; the image build pins exact versions, so this is the one package taken early).
-docker build -f docker/Dockerfile --build-arg CODEX_VERSION=0.177.3 -t thousand-page-runner:2 .
 
-export CLAUDE_CODE_OAUTH_TOKEN=...         # `claude setup-token` on the account used for the test
-export CODEX_AUTH_FILE=~/.codex/auth.json   # after `codex login` (ChatGPT plan); re-read for every page. Or CODEX_AUTH_JSON (base64) / OPENAI_API_KEY
-
-node src/cli.mjs plan --pilot              # matrix, scripts not yet reviewed, cost estimate
-node src/cli.mjs install --setups hallmark,impeccable   # install-check in clean containers (free)
-node src/cli.mjs run --batch dry --pilot --runs 1 --mock                # whole pipeline, no model calls
-node src/cli.mjs run --batch pilot-1 --pilot --yes                      # the real pilot, both agents
-node src/cli.mjs run --batch x --agents codex --setups hallmark --yes   # one agent, one setup
-node src/cli.mjs score  --batch pilot-1
-node src/cli.mjs report --batch pilot-1
-node src/cli.mjs vote   --batch pilot-1
+export CLAUDE_CODE_OAUTH_TOKEN=...  # from `claude setup-token`
+node src/cli.mjs run --batch try-1 --agents claude-code --setups no-skill --runs 1 --yes
+node src/cli.mjs score  --batch try-1
+node src/cli.mjs report --batch try-1   # open results/try-1/report/index.html
 ```
 
-A real run refuses to start without `--yes` and without a login for each agent, and only runs in Docker. Caps are in `config/bench.yaml`: `per_page_usd` is passed to Claude Code as `--max-budget-usd`, and `total_usd` stops scheduling new pages. Codex reports tokens, not dollars, so its pages have tokens and no cost.
+`node src/cli.mjs run --batch dry --pilot --runs 1 --mock` runs the whole pipeline with no model calls. [METHODOLOGY.md](METHODOLOGY.md) covers every command and setting.
 
-### Two agents
+## Add your skill
 
-`bench.yaml` `agents` holds each agent's model, effort and pinned CLI version: Claude Code (`claude -p`, stream-json) and Codex (`codex exec --json`, resumed with `codex exec resume <thread id>`, `-c model_reasoning_effort=...`, `--dangerously-bypass-approvals-and-sandbox` because the container is the sandbox, `--dangerously-bypass-hook-trust` so hooks a setup installs run as they do in Claude Code). Run ids are `<agent>__<setup>__<brief>__r<k>`. A setup's `codex:` block in `setups.yaml` says how it runs on Codex: the skills CLI with `--agent codex` (skills land in `~/.agents/skills`), `$name` instead of `/name`, AGENTS.md instead of CLAUDE.md, the Codex plugin commands where a README gives them, or `unavailable` with the reason. Each container gets only its own agent's login. A ChatGPT-plan login is passed as `CODEX_AUTH_JSON` and written to `~/.codex/auth.json` inside the container, after the install hash, and never logged.
+If you have a skill, prompt or design file that belongs in the next round, open a pull request that adds it to [`config/setups.yaml`](config/setups.yaml). [CONTRIBUTING.md](CONTRIBUTING.md) explains how.
 
-### One page per agent, and the monitor
+## Limits
 
-`concurrency_per_agent` (bench.yaml) runs at most one Claude page and one Codex page at a time (Ido, Dec 9). `--per-agent N` overrides it.
+- Slop Cop is one checker. Its author measured 5 to 10% false positives, and a low score doesn't mean a page is good. We didn't run a human vote. The harness has one (`bench vote`) if you want to.
+- We used every skill as it shipped. Six of them changed upstream during the 3-day run, and each page records the version it got.
+- Every model ran at medium effort only, and the pages are single static sites, not full apps.
+- One page out of 1,100 hit the 90-minute limit.
 
-Every finished page is scored right away and checked (`src/monitor.mjs`). Results go to `results/<batch>/monitor.jsonl` and `MONITOR.md`, one line per page. A page with a problem sends a notification. Each issue has a level:
-- **broken:** the page wasn't built, or the transcript never reads or invokes the setup's skill.
-- **warn:** follow-ups needed; "Unknown skill", "command not found" or "No such file" in tool output; installed files differ from the install check; over 25 min, or over 2x the setup's median; cost or tokens over 2x the running median; a near-blank first screen; forms not sent; links missing; console errors; more than 15 axe violations; sideways scrolling on a phone; error lines in the transcript.
-- **info:** invented claims or social proof, and generated images.
+## Credits
 
-If one setup is broken on 2 pages for one agent, that setup is **held** for that agent. Its remaining pages are skipped and listed in `held.json` and STATUS.md, and the rest of the batch keeps going. Resume with `--unhold agent__setup` (or `--unhold all`) to build them. `--no-monitor` turns the monitor off.
+Built by [daily.dev](https://daily.dev). Scored with [Design Slop Cop](https://github.com/AdrianKrebs/design-slop-cop) by Adrian Krebs. The one-line prompt is from [@luinlee](https://x.com/luinlee/status/2113085361836744764). Thanks to the authors of every skill we tested. They are linked in the table above. This repo doesn't contain their code. Each skill is downloaded from its own repo during a run.
 
-### Reusing pages (smoke → production)
+## License
 
-Production continues the smoke batch, so the 40 smoke pages count as landing run 1. Every page records a `fingerprint` in driver.json: a hash of the brief (text and data files), the setup's agent variant (install, verify, files, script, follow-up, task text) and the runner image. When a batch resumes, the fingerprint of each kept page is checked against the current one. A mismatch is listed in the log and STATUS.md, and the page is not rebuilt unless someone asks. Pages built before fingerprints existed get one recorded when they are first kept, and say so.
+- The code (everything except `reports/`) is under the [MIT license](LICENSE).
+- The results (`reports/`, the screenshots and the raw data) are under [CC BY 4.0](LICENSE-DATA). You can use them for anything, including commercial work, as long as you credit "Slop Bench by daily.dev" with a link to this repo.
 
-### Page order
-
-Pages run run by run: every setup × brief page of run 1, then run 2, through run 5. Within a run the order is a seeded shuffle, separately per agent; the seed is in `lock.json` (`queue_order`), so a resume builds the same order. That keeps any setup from being tied to a time of day: drift (service load, a model or skill update) spreads over all setups, and a batch stopped early still has data for every setup. `queue_order: listed` (or `--queue-order listed`) keeps the old setup, brief, run order. prod-1 switched from listed to run-shuffled at 75 of 1,000 pages; the time is in `lock.json` `queue_order_changes`.
-
-To pick up a code change without redoing a page, send the run SIGUSR2 (`pkill -USR2 -f "batch <name>"`): it finishes the pages in flight, starts no new ones and exits; then run the resume command.
-
-### Usage limits, crashes and resuming
-
-Each agent pauses on its own, for one of three reasons. The other agent keeps building.
-- **Usage limit:** one page is retried every `limit_wait_minutes` (15). The queue resumes once that page goes through.
-- **Outage** (5xx, overloaded, a dropped stream): status `transient`. The page is retried after 2, 4, 8, then every 15 minutes (`transient_wait_minutes`).
-- **Failed login** (expired or revoked token): status `auth_failed`. The agent waits for a new login. With `CODEX_AUTH_FILE` it picks up a new `codex login` by itself; otherwise log in again and run the resume command.
-
-None of these counts as a failed page: each one is redone from scratch. A Codex batch only starts with a login refreshed in the last 7 days, so no container refreshes it mid-batch (a refresh, or a new login, revokes the copy the other containers hold).
-
-- A page that hits a usage limit is marked `limited`, is never counted as failed, and is not scored. That agent stops starting pages; the other agent keeps going. `results/<batch>/STATUS.md` says which agent, when, how many pages are done and left, and the resume command, and the Mac shows a notification. Every `limit_wait_minutes` (15) one page is retried; once it goes through, the queue resumes by itself. `--no-wait` stops instead.
-- Running the same `run` command again resumes: built pages are kept; limited, interrupted and harness-error pages are redone from scratch in a fresh container and session. The earlier attempt is moved to `results/<batch>/attempts/<run_id>/aN` and listed in the page's `driver.json` `attempts`, so spend stays honest.
-- Ctrl-C or SIGTERM stops the containers and marks in-flight pages `interrupted`. After a kill -9 or a crash, the next run takes over the stale batch lock, removes leftover containers (labels `tpt=1`, `tpt.batch=<batch>`) and redoes the pages that were in flight. One run per batch at a time. The run keeps the Mac awake (`caffeinate -i`). `driver.json`, the lock and STATUS.md are written atomically.
-- Test the limit path without a model: `run --mock --mock-limit codex:3:1 --limit-wait 0.25` (Codex's 3rd page hits a fake limit, the first retry is still limited, the second goes through).
-
-`config/local.yaml` (git-ignored) overrides settings for one machine, for example `docker.network: host` and proxy variables behind a corporate proxy.
-
-## Fairness rules
-
-- Same model, effort, Claude Code version, brief, task text and default follow-up answer for every setup.
-- Each skill is installed and invoked the way its README says. Scripts follow each skill's getting-started steps, and every script is published with the results.
-- The briefs carry the facts and say what doesn't exist. They give no design direction.
-- No setup of our own is entered.
-- Vendor linters (Impeccable detect, Hallmark sloplint) are not used for the ranking.
-- Unslop UI has no Codex installer; its CLAUDE.md playbook is moved to AGENTS.md, the file Codex reads (Ido, Dec 9). Every other Codex variant uses the setup's own Codex instructions or the same agent-neutral install.
-- Both agents run as shipped, with their built-in tools (Ido, Dec 9). Claude Code keeps its bundled design skill. Codex keeps its built-in image generator (its ImageGen skill and `image_gen` tool); Claude Code has none. Each page records the images the generator made (`score.generated_images`: count, via, and the raster files in ./site that the brief didn't supply), and the report shows the share of pages that used it in a "Generated images" column.
-- The image has `pip3` (Ubuntu `python3-pip`) for skills with a Python part, such as ux-skill's engine; same image for every setup.
-- The browser in the container (`/usr/local/bin/chromium`, also `CHROME_PATH` and `PUPPETEER_EXECUTABLE_PATH`) runs with `--no-sandbox` for every setup, because Chrome's sandbox can't start inside the container.
-- Claude Code itself ships with bundled skills, including one called `design`. The "no skill" control is Claude Code as installed, and every setup runs on top of the same defaults.
-
-## Files
-
-```
-config/bench.yaml      model, effort, caps, timeouts, widths, pilot selection
-config/setups.yaml     the 20 setups: install, verify, files, scripted turns, status
-config/hype.csv        daily.dev attention per setup (posts and upvotes, last 90 days)
-briefs/*.md            page briefs (front matter: forms, required links, data files)
-prompts/               the shared task text and the default follow-up answer
-runner/driver.mjs      runs inside the container: install, scripted turns, transcript, costs
-docker/Dockerfile      the runner image
-src/cli.mjs            plan | install | run | score | report | vote | tally
-src/score/             Slop Cop, invented content, forms, axe, screenshots
-fixtures/mock-pages/   pages the mock agent copies during a dry run
-```
+If you use Slop Bench in a paper or post, [CITATION.cff](CITATION.cff) has the citation.

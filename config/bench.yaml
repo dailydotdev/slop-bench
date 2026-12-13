@@ -1,17 +1,17 @@
-# The 1,000-page test: global settings. Every setup gets exactly these.
+# Slop Bench: global settings. Every setup gets exactly these.
 
 # The coding agents under test. Every setup runs on each agent that has a path for it
 # (setups.yaml: a setup's `codex:` block). Both CLIs are pinned in the runner image.
 agents:
   claude-code:
     cli: claude
-    model: claude-opus-5-5      # Ido, Dec 9
-    effort: medium              # Ido, Dec 9
+    model: claude-opus-5-5
+    effort: medium
     version: 2.1.337            # docker/Dockerfile CLAUDE_CODE_VERSION
     # Subscription: `claude setup-token`, then export CLAUDE_CODE_OAUTH_TOKEN.
     auth_env: [CLAUDE_CODE_OAUTH_TOKEN, ANTHROPIC_API_KEY]
-    # Not used unless asked for: `run --variant claude-code=fable` (a new batch). Ido, Dec 12:
-    # Fable 5.2 for the control setups (batch models-1). Checked Dec 12: claude-fable-5-2 answers
+    # Not used unless asked for: `run --variant claude-code=fable` (a new batch).
+    # Dec 12: Fable 5.2 for the control setups (batch models-1). Checked Dec 12: claude-fable-5-2 answers
     # on Claude Code 2.1.337 (image :1), so no new image.
     variants:
       fable:
@@ -19,14 +19,14 @@ agents:
         effort: medium
   codex:
     cli: codex
-    model: gpt-6.2-sol          # Ido, Dec 9
+    model: gpt-6.2-sol
     effort: medium              # passed as -c model_reasoning_effort=medium
     version: 0.172.0            # docker/Dockerfile CODEX_VERSION (newest release older than 7 days on Dec 9)
     # ChatGPT plan: CODEX_AUTH_JSON="$(base64 < ~/.codex/auth.json)". The driver writes it
     # to ~/.codex/auth.json inside the container. Or an API key in OPENAI_API_KEY.
     auth_env: [CODEX_AUTH_JSON, OPENAI_API_KEY]
     # Not used unless asked for: `run --variant codex=astra` (a new batch; a locked batch refuses
-    # other settings). Ido, Dec 12: GPT-6.3 Astra (released Dec 11) needs Codex CLI >= 0.177.1 with
+    # other settings). Dec 12: GPT-6.3 Astra (released Dec 11) needs Codex CLI >= 0.177.1 with
     # a ChatGPT login; 0.172.0 answers "model is not supported". Image :2 = :1 with Codex 0.177.3
     # (docker build ... --build-arg CODEX_VERSION=0.177.3 -t thousand-page-runner:2). Checked Dec 12:
     # gpt-6.3-astra and gpt-6.2-sol both answer on :2. Astra efforts: low (default), medium, high,
@@ -81,7 +81,7 @@ limit_wait_minutes: 15
 transient_wait_minutes: 2
 
 concurrency: 2
-# At most this many pages per agent at once (Ido, Dec 9: one Claude and one Codex page at a
+# At most this many pages per agent at once (one Claude and one Codex page at a
 # time). Overrides concurrency when set; --per-agent N for every agent.
 concurrency_per_agent:
   claude-code: 1
