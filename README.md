@@ -116,6 +116,10 @@ If you have a skill, prompt or design file that belongs in the next round, open 
 - Every model ran at medium effort only, and the pages are single static sites, not full apps.
 - One page out of 1,100 hit the 90-minute limit.
 
+## More from daily.dev
+
+- [Dev Headline Bench](https://github.com/dailydotdev/dev-headline-bench): which AI is best at developer copywriting? 15 models from 8 labs on 600 real daily.dev headline pairs, graded by what developers actually clicked. Dataset on [Hugging Face](https://huggingface.co/datasets/dailydotdev/dev-headline-bench), results at [business.daily.dev/dev-headline-bench](https://business.daily.dev/dev-headline-bench/).
+
 ## Credits
 
 Built by [daily.dev](https://daily.dev). Scored with [Design Slop Cop](https://github.com/AdrianKrebs/design-slop-cop) by Adrian Krebs. The one-line prompt is from [@luinlee](https://x.com/luinlee/status/2113085361836744764). Thanks to the authors of every skill we tested. They are linked in the table above. This repo doesn't contain their code. Each skill is downloaded from its own repo during a run.
