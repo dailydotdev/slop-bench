@@ -54,6 +54,24 @@ setups:
       # The post's own instruction: the line goes in AGENTS.md, which Codex reads.
       files_rename: { CLAUDE.md: AGENTS.md }
 
+  # Dec 15 (batch prompt-1): the one-line prompt plus a rule against made-up social proof,
+  # to see whether it cuts invented claims without costing Slop Cop score. Not one of the 20.
+  - id: one-line-no-invent
+    name: One-line prompt + no-invent rule
+    kind: control
+    notes: Same as one-line-prompt, with a second line against invented testimonials, logos, user counts and stats.
+    install: []
+    files:
+      CLAUDE.md: |
+        Avoid unnecessary secondary labels and descriptions. Let the layout do the explaining.
+        Never invent testimonials, logos, user counts or stats. Use an obvious placeholder and tell me.
+    script:
+      - say: "{{TASK}}"
+    status: pilot
+    script_review: Ido, 2026-12-15
+    codex:
+      files_rename: { CLAUDE.md: AGENTS.md }
+
   # ---------- pilot skills ----------
   - id: hallmark
     name: Hallmark

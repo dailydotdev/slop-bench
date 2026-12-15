@@ -4,7 +4,7 @@ This is the detailed write-up of how Slop Bench builds and scores pages. For the
 
 The same page briefs go to every anti-slop setup, and each page is built several times. Every page then gets the same neutral checks. 2 agents (Claude Code with Opus 5.5, Codex with GPT-6.2 Sol) × 20 setups × 5 briefs (landing, pricing, dashboard, sign-up, docs home) × 5 runs = 1,000 pages. The pilot is Claude Code × 4 setups × 5 briefs × 5 runs = 100 pages.
 
-Two batches are published in `reports/`: **prod-1**, the 1,000 pages above, and **models-1**, 100 pages with the newer Fable 5.2 (Claude Code) and GPT-6.3 Astra (Codex) on the two control setups (no skill and the one-line prompt), built with `run --variant claude-code=fable` and `run --variant codex=astra`.
+Three batches are published in `reports/`: **prod-1**, the 1,000 pages above, and **models-1**, 100 pages with the newer Fable 5.2 (Claude Code) and GPT-6.3 Astra (Codex) on the two control setups (no skill and the one-line prompt), built with `run --variant claude-code=fable` and `run --variant codex=astra`. A third, **prompt-1** (Dec 15), is 50 pages with one extra control, `one-line-no-invent` (the one-line prompt plus a rule against invented testimonials, logos, user counts and stats), on Opus 5.5 and GPT-6.3 Astra (`run --variant codex=astra --setups one-line-no-invent`). Its pages ran 2 per agent at a time after the first 16, not 1.
 
 ## How one page is made
 
