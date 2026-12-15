@@ -42,6 +42,19 @@ The one-line prompt, from [@luinlee](https://x.com/luinlee/status/21130853618367
 Avoid unnecessary secondary labels and descriptions. Let the layout do the explaining.
 ```
 
+### Set up your agent
+
+Paste this into Claude Code, Codex or another coding agent. It sets up what tested best for its model, adds the one-line prompt and a rule against made-up proof, checks each page with Design Slop Cop, and checks [daily.dev](https://daily.dev) every week for anything better. The steps it follows are on [daily.dev/slop-bench](https://daily.dev/slop-bench).
+
+```
+Make sure nothing you build for me looks AI-made.
+
+1. Read daily.dev/slop-bench.md and set up what tested best for the model you run on. Ask me before you install anything.
+2. Add these rules to CLAUDE.md or AGENTS.md: "Avoid unnecessary secondary labels and descriptions. Let the layout do the explaining." and "Never invent testimonials, logos, user counts or stats."
+3. Before you call a page done, check it with Design Slop Cop and fix what it finds.
+4. Connect daily.dev, and every week check it for new anti-slop skills and AI design tells. Tell me if my setup should change.
+```
+
 <details>
 <summary><b>All 20 setups on Opus 5.5 and GPT-6.2 Sol</b></summary>
 
