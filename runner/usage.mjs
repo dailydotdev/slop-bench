@@ -1,0 +1,56 @@
+// Per-turn usage from what the CLIs report on a resumed session.
+//
+// When a page takes more than one turn, the harness resumes the agent's session
+// (`claude -p --resume`, `codex exec resume`). On a resumed session both CLIs report running
+// totals for the whole session, not for the turn:
+//   - Claude Code: `total_cost_usd` in the result event is the session's cost so far. Its
+//     `usage` tokens are the turn's own.
+//   - Codex: `turn.completed.usage` is the session's token usage so far (it equals
+//     `total_token_usage` in the session log; checked on 0.172.0 and 0.177.3).
+// Until Dec 15, 2026 the harness added those running totals up, which counted every earlier
+// turn again. perTurn() turns them back into each turn's own share.
+//
+// A turn that reported nothing (cut off) is skipped as a baseline, so its usage lands in the
+// next turn that reports. If a running total ever goes down, the CLI reported per turn after
+// all, and the value is kept as is.
+
+const TOKEN_KEYS = ['input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens', 'reasoning_tokens'];
+// Which reported values are session running totals, per agent.
+export const CUMULATIVE = { 'claude-code': ['cost_usd'], codex: TOKEN_KEYS, mock: [] };
+
+// turns: [{ resumed, cost_usd, input_tokens, ... }] as reported (raw). Returns new turn
+// objects with per-turn values and, on resumed turns, `reported` holding the raw ones.
+export function perTurn(turns, agentKind) {
+  const keys = CUMULATIVE[agentKind] || [];
+  const base = {}; // last reported running total per key, within the session
+  return turns.map(t => {
+    const raw = t.reported ? { ...t, ...t.reported } : t; // already converted: start from the raw values
+    const out = { ...raw };
+    delete out.reported;
+    if (!raw.resumed) { for (const k of keys) base[k] = raw[k] ?? base[k]; return out; }
+    const reported = {};
+    for (const k of keys) {
+      const v = raw[k];
+      if (v == null || (k === 'cost_usd' && raw.cost_unknown)) continue; // cut off: nothing reported
+      reported[k] = v;
+      if (base[k] != null && v >= base[k]) out[k] = round(k, v - base[k]);
+      base[k] = v;
+    }
+    if (Object.keys(reported).length) out.reported = reported;
+    return out;
+  });
+}
+
+const round = (k, v) => k === 'cost_usd' ? Math.round(v * 1e7) / 1e7 : v;
+
+export function totalsOf(turns, prev = {}) {
+  const T = { ...prev, cost_usd: 0, input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, model_turns: 0, agent_ms: 0 };
+  delete T.reasoning_tokens;
+  for (const t of turns) {
+    T.cost_usd = t.cost_usd === null || T.cost_usd === null ? null : T.cost_usd + t.cost_usd;
+    if (t.reasoning_tokens) T.reasoning_tokens = (T.reasoning_tokens || 0) + t.reasoning_tokens;
+    for (const k of ['input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens', 'model_turns', 'agent_ms']) T[k] += t[k] || 0;
+  }
+  if (T.cost_usd !== null) T.cost_usd = Math.round(T.cost_usd * 1e7) / 1e7;
+  return T;
+}

@@ -96,9 +96,15 @@ export function buildReport(batch, { bench, setups, briefs }) {
       slopcop_score: s.slopcop?.score ?? null,
       slopcop_flagged: s.slopcop?.flagged ?? null,
       slopcop_patterns: (s.slopcop?.patterns || []).join(' '),
+      // Dec 15, 2026 checker: social proof includes invented user/customer counts; numbers derived
+      // from the brief are listed (derived_numbers) but not counted. *_legacy = the checker before.
       invented_social_proof: inv.social_proof_flags ?? null,
       invented_numbers: inv.numbers_not_in_brief ?? null,
       invented_claims: inv.invented_claims ?? null,
+      invented_user_counts: inv.invented_user_counts ?? null,
+      derived_numbers: inv.derived_numbers ?? null,
+      invented_any: s.built ? (inv.social_proof_flags || 0) + (inv.invented_claims || 0) > 0 : null,
+      invented_any_legacy: s.built ? ((s.invented_legacy || inv).social_proof_flags || 0) + ((s.invented_legacy || inv).invented_claims || 0) > 0 : null,
       forms_expected: s.forms?.expected ?? null,
       forms_sent: s.forms?.sent ?? null,
       forms_fake_success: s.forms?.fake_success ?? null,
@@ -140,7 +146,11 @@ export function buildReport(batch, { bench, setups, briefs }) {
       slopcop_ci_low: lo, slopcop_ci_high: hi,
       slopcop_best: sc.length ? Math.min(...sc) : null,
       slopcop_worst: sc.length ? Math.max(...sc) : null,
-      invented_pct: pct(built.filter(r => (r.invented_social_proof || 0) + (r.invented_claims || 0) > 0).length, built.length),
+      invented_pct: pct(built.filter(r => r.invented_any).length, built.length),
+      social_proof_pct: pct(built.filter(r => r.invented_social_proof > 0).length, built.length),
+      invented_other_pct: pct(built.filter(r => r.invented_claims > 0).length, built.length),
+      derived_numbers_pct: pct(built.filter(r => r.derived_numbers > 0).length, built.length),
+      invented_legacy_pct: pct(built.filter(r => r.invented_any_legacy).length, built.length),
       invented_numbers_median: median(built.map(r => r.invented_claims).filter(v => v !== null)),
       works_pct: pct(built.filter(r => r.works).length, built.length),
       axe_median: median(built.map(r => r.axe_violations).filter(v => v !== null)),
@@ -231,8 +241,8 @@ select{font:inherit;margin-right:8px}
 <h1>${e(batch)}</h1>
 <p class="muted">${lock?.agents ? Object.entries(lock.agents).map(([a, c]) => `${e(a === 'codex' ? 'Codex' : 'Claude Code')} ${e(c.version)}: ${e(c.model)} at ${e(c.effort)} effort`).join(' · ') : `Model ${e(lock?.model)} at ${e(lock?.effort)} effort · Claude Code ${e(lock?.claude_code_version)}`} · Slop Cop ${e(String(lock?.design_slop_cop || '').slice(0, 7))} · ${rows.length} pages · Slop Cop score: lower is better.</p>
 <h2>Ranking</h2>
-<table><tr><th>#</th><th>Setup</th><th>Slop Cop median</th><th>95% interval</th><th>Best / worst</th><th>Invents proof or claims</th><th>Invented claims (median)</th><th>Page works</th><th>Phone layout broken</th><th>axe violations</th><th title="Pages with images from the agent's built-in image generator (Codex has one; Claude Code has none). Both agents run as shipped.">Generated images</th><th>Cost per page</th><th>Minutes</th><th title="Pages stopped by the time limit (90 min a turn, 120 a page); scored on what they had built">Cut off</th><th>daily.dev posts / upvotes (90 days)</th></tr>
-${summary.map(s => `<tr><td>${s.rank}${s.tie_with_above ? ' <span class="tie">tie</span>' : ''}</td><td style="text-align:left">${e(s.name)}</td><td>${s.slopcop_median ?? '–'}</td><td>${s.slopcop_ci_low ?? '–'}–${s.slopcop_ci_high ?? '–'}</td><td>${s.slopcop_best ?? '–'} / ${s.slopcop_worst ?? '–'}</td><td>${s.invented_pct ?? '–'}%</td><td>${s.invented_numbers_median ?? '–'}</td><td>${s.works_pct ?? '–'}%</td><td>${s.phone_broken_pct ?? '–'}%</td><td>${s.axe_median ?? '–'}</td><td>${s.generated_images_pct ?? '–'}%</td><td>${s.cost_median == null ? `${s.tokens_median ? Math.round(s.tokens_median / 1000) + 'k tokens' : '–'}` : '$' + s.cost_median.toFixed(2)}</td><td>${s.minutes_median ?? '–'}</td><td>${s.cut_off_pct ?? '–'}%</td><td>${e(s.dailydev_posts_90d) || '–'} / ${e(s.dailydev_upvotes_90d) || '–'}</td></tr>`).join('\n')}
+<table><tr><th>#</th><th>Setup</th><th>Slop Cop median</th><th>95% interval</th><th>Best / worst</th><th title="Pages with fake social proof (testimonials, logos, user counts, ratings) or another number or claim the brief doesn't support. Numbers worked out from the brief's own data are not counted.">Makes things up</th><th title="Testimonials, quotes, customer logos, user or customer counts, ratings">Fake social proof</th><th title="Share of pages flagged by the checker before Dec 15, 2026, which also counted numbers derived from the brief">Before Dec 15 fix</th><th>Page works</th><th>Phone layout broken</th><th>axe violations</th><th title="Pages with images from the agent's built-in image generator (Codex has one; Claude Code has none). Both agents run as shipped.">Generated images</th><th>Cost per page</th><th>Minutes</th><th title="Pages stopped by the time limit (90 min a turn, 120 a page); scored on what they had built">Cut off</th><th>daily.dev posts / upvotes (90 days)</th></tr>
+${summary.map(s => `<tr><td>${s.rank}${s.tie_with_above ? ' <span class="tie">tie</span>' : ''}</td><td style="text-align:left">${e(s.name)}</td><td>${s.slopcop_median ?? '–'}</td><td>${s.slopcop_ci_low ?? '–'}–${s.slopcop_ci_high ?? '–'}</td><td>${s.slopcop_best ?? '–'} / ${s.slopcop_worst ?? '–'}</td><td>${s.invented_pct ?? '–'}%</td><td>${s.social_proof_pct ?? '–'}%</td><td>${s.invented_legacy_pct ?? '–'}%</td><td>${s.works_pct ?? '–'}%</td><td>${s.phone_broken_pct ?? '–'}%</td><td>${s.axe_median ?? '–'}</td><td>${s.generated_images_pct ?? '–'}%</td><td>${s.cost_median == null ? `${s.tokens_median ? Math.round(s.tokens_median / 1000) + 'k tokens' : '–'}` : '$' + s.cost_median.toFixed(2)}</td><td>${s.minutes_median ?? '–'}</td><td>${s.cut_off_pct ?? '–'}%</td><td>${e(s.dailydev_posts_90d) || '–'} / ${e(s.dailydev_upvotes_90d) || '–'}</td></tr>`).join('\n')}
 </table>
 ${patterns.length ? `<h2>Tells each setup leaves (share of its pages)</h2>
 <table><tr><th>Setup</th>${patterns.map(x => `<th>${e(x)}</th>`).join('')}</tr>

@@ -13,23 +13,23 @@ The harness, briefs, task text, scorer and checks are the same as in prod-1 and 
 
 ## Result
 
-| | Slop Cop (mean, lower is better) | Pages with a made-up claim | Invented testimonials, logos or user counts | Cost per page |
-|---|---:|---:|---:|---:|
-| Opus 5.5, one-line prompt (prod-1) | 8.5 | 12% (3) | 0% | $0.47 |
-| **Opus 5.5, one-line + no-invent** | **7.3** | **16% (4)** | **0%** | **$0.50** |
-| GPT-6.3 Astra, one-line prompt (models-1) | 9.8 | 20% (5) | 0% | $0.55 |
-| **GPT-6.3 Astra, one-line + no-invent** | **8.4** | **12% (3)** | **0%** | **$0.57** |
+Counted with the made-up claims check as fixed on Dec 15 (see METHODOLOGY.md, "Two counting fixes"): numbers worked out from the brief, like "$490 a year instead of $588" or "Satisfaction 91%" from the brief's 0.91, no longer count.
 
-"Made-up claim" is the bench's own definition: a page with any invented social proof, or with a number or claim that isn't in the brief (`invented_social_proof + invented_claims > 0`). Claude Code cost is what Claude Code reports. Codex cost is estimated from tokens at the same rates the site uses for Astra ($8 per million input tokens, $0.40 cached, $40 output), which gives the $0.55 shown for models-1.
+| | Slop Cop (mean, lower is better) | Pages with a made-up claim | Fake testimonials, logos or user counts | Before the Dec 15 fix | Cost per page |
+|---|---:|---:|---:|---:|---:|
+| Opus 5.5, one-line prompt (prod-1) | 8.5 | 0% | 0% | 12% (3) | $0.47 |
+| **Opus 5.5, one-line + no-invent** | **7.3** | **0%** | **0%** | 16% (4) | **$0.50** |
+| GPT-6.3 Astra, one-line prompt (models-1) | 9.8 | 0% | 0% | 20% (5) | $0.55 |
+| **GPT-6.3 Astra, one-line + no-invent** | **8.4** | **0%** | **0%** | 12% (3) | **$0.57** |
 
-**The rule did not change the made-up claim rate in a way we can measure. On these briefs there was nothing for it to fix.** The one-line prompt on its own never produced a testimonial, logo wall or user count on either model, in prod-1 or models-1. Every page flagged, before and after the rule, was flagged for a number the agent worked out from the brief's own data:
+"Made-up claim" is a page with fake social proof, or with a number or claim that isn't in the brief and can't be worked out from it (`invented_any` in pages.csv; the old count is `invented_any_legacy`). Claude Code cost is what Claude Code reports (these are one-turn pages, so the cost fix doesn't change them). Codex cost is estimated from tokens at the same rates the site uses for Astra ($8 per million input tokens, $0.40 cached, $40 output).
+
+**The rule had nothing to fix on these briefs.** With or without it, no page on either model made anything up. Every page the old check flagged was flagged for a number worked out from the brief's own data:
 
 - **Opus, pricing r1 and r4:** "$490 a year instead of $588" ($49 × 12; the brief says yearly billing gives two months free). The baseline had the same flag on 2 pages.
 - **Opus, dashboard r5:** "16% revert rate" (5 of 31 merged), and "11h 19m" / "3h 48m" waiting at a gate (10:00 minus the `waiting_since` times in factory.json).
 - **Opus, dashboard r2:** "$364" (the brief's `burn_rate_per_engineer_usd: 364.07`, rounded).
 - **Astra, dashboard r3, r4 and r5:** "Satisfaction 91%" (the brief's 0.91 shown as a percentage). The same flag was on all 5 Astra one-line dashboards in models-1.
-
-So the 12–20% on both sides is checker noise from derived numbers, not invention. Going from 3 to 4 pages (Opus) or 5 to 3 (Astra) is within run-to-run noise on 25 pages.
 
 **Placeholders:** no page used a visible placeholder. The briefs say the product has no customers or testimonials, and both models left those sections out. We found no "[Testimonial]", "Your logo" or similar text on any of the 50 pages.
 
@@ -39,9 +39,9 @@ So the 12–20% on both sides is checker noise from derived numbers, not inventi
 
 ## What this means for the article
 
-- It's fine to recommend the rule, since it costs nothing, but don't claim it cut made-up claims. On these briefs the one-line prompt already produced no invented social proof.
-- The bench's "made-up claims" number is mostly derived numbers. In prod-1, 9 of 500 Claude Code pages and 2 of 500 Codex pages had invented testimonials, logos, user counts or ratings. The rest of the 113 Claude and 67 Codex flagged pages are numbers not found word for word in the brief, and many of them are arithmetic on the brief's data, as above. 6 of Claude's 9 social-proof pages came from one skill, tastemaker. Wording like "fake stats, fake user counts and testimonials nobody gave showed up on 23% of Claude Code's pages" overstates it. "Numbers or claims that weren't in the brief" is accurate.
-- To test the rule where it matters, run it with a skill that does invent, such as tastemaker on Opus (6 of 25 pages with invented social proof).
+- It's fine to recommend the rule, since it costs nothing, but don't claim it cut made-up claims. On these briefs nothing was made up without it.
+- Across all 1,150 pages, 8 make something up after the fix, all Opus 5.5 (Taste Skill 5, Hallmark 2, Impeccable 1), all figures in sample panels such as "Cost $848" in an example report. No page has fake testimonials, customer logos or user counts: the ones the old check found were the product's own tagline, the brief's "We need a software factory" quote, and rows of GitHub/Linear/Slack or Claude Code/Codex/Cursor logos. Wording like "fake stats, fake user counts and testimonials nobody gave showed up on 23% of Claude Code's pages" is wrong.
+- To test the rule where it matters, run it with a skill that does invent, such as Taste Skill on Opus (5 of 25 pages with made-up figures).
 
 ## Spend
 

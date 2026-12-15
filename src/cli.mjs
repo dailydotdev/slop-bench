@@ -5,6 +5,7 @@
 //   install  [--agents a,b] [--setups a,b]                          install each setup in a clean container and verify it
 //   run      --batch NAME [--pilot] [--agents a,b] [--mock] [--yes] [--no-wait]   build the pages (real agents need --yes)
 //   score    --batch NAME [--force] [--agent A] [--concurrency N]   screenshots + every check, per page
+//            [--only invented [--offline]]   only the invented-content check (page-extract.json)
 //   report   --batch NAME                                           CSV, ranking and the screenshot wall
 //   vote     --batch NAME [--pairs N]                               blind pairwise voting page
 //   tally    --batch NAME --votes file.json[,more.json]             ranking from votes
@@ -463,7 +464,8 @@ async function run() {
   }
   const monitorPage = async (c, runDir, d) => {
     if (!browser) { const { chromium } = await import('playwright'); browser = await chromium.launch(process.env.BENCH_CHROME ? { executablePath: process.env.BENCH_CHROME } : {}); }
-    const { scoreRun } = await import('./score/index.mjs');
+    const { scoreRun, rescoreInvented } = await import('./score/index.mjs');
+  const only = opt('only'), offline = !!opt('offline'); // --only invented [--offline]: claims-only rescore
     const brief = loadRunBrief(runDir, c.brief);
     let s = await scoreRun({ runDir, brief, browser, bench }).catch(e => ({ error: String(e.stack || e) }));
     if (s.error && !stopping) { // one retry with a fresh browser
@@ -613,10 +615,12 @@ One line per finished page: OK, or what looks wrong (**BROKEN** = not built or s
 async function score() {
   const batch = opt('batch');
   const { chromium } = await import('playwright');
-  const { scoreRun } = await import('./score/index.mjs');
+  const { scoreRun, rescoreInvented } = await import('./score/index.mjs');
+  const only = opt('only'), offline = !!opt('offline'); // --only invented [--offline]: claims-only rescore
   const launch = () => chromium.launch(process.env.BENCH_CHROME ? { executablePath: process.env.BENCH_CHROME } : {});
   const agent = opt('agent');
-  const dirs = readdirSync(join(batchDir(batch), 'runs')).filter(d => !d.startsWith('.') && (!agent || parseRunId(d).agent === agent)).sort();
+  const ids = list(opt('ids')); // --ids a,b: only these pages
+  const dirs = readdirSync(join(batchDir(batch), 'runs')).filter(d => !d.startsWith('.') && (!agent || parseRunId(d).agent === agent) && (!ids || ids.includes(d))).sort();
   const force = !!opt('force');
   const workers = Math.max(1, parseInt(opt('concurrency') || '1', 10));
   let next = 0, stop = false;
@@ -626,11 +630,18 @@ async function score() {
     while (next < dirs.length && !stop) {
       const id = dirs[next++];
       const runDir = runDirOf(batch, id);
-      if (!force && existsSync(join(runDir, 'score.json'))) continue;
+      if (!force && !only && existsSync(join(runDir, 'score.json'))) continue;
+      if (only && !existsSync(join(runDir, 'score.json'))) continue;
       const d = readJSON(join(runDir, 'out', 'driver.json'));
       if (d && REDO.includes(d.status)) { console.log(`${id}: ${d.status}, not scored (redone on resume)`); continue; }
       const briefId = parseRunId(id).brief;
       const brief = loadRunBrief(runDir, allBriefs.find(b => b.id === briefId));
+      if (only === 'invented') { // claims-only rescore: score.json keeps everything else
+        const s = await rescoreInvented({ runDir, brief, browser, offline }).catch(e => ({ error: String(e.stack || e) }));
+        const inv = s.invented || {};
+        console.log(`${id}: ${s.error ? 'ERROR ' + s.error.split('\n')[0] : s.built === false ? 'no page' : `social ${inv.social_proof_flags ?? '?'} · claims ${inv.invented_claims ?? '?'} · derived ${inv.derived_numbers ?? '?'} (was ${(s.invented_legacy?.social_proof_flags ?? 0)}+${s.invented_legacy?.invented_claims ?? 0})`}`);
+        continue;
+      }
       let s = await scoreRun({ runDir, brief, browser, bench }).catch(e => ({ error: String(e.stack || e) }));
       if (s.error && !stop) { // one retry with a fresh browser
         await browser.close().catch(() => {});

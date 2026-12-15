@@ -6,7 +6,7 @@ import { join, basename } from 'node:path';
 import { tmpdir } from 'node:os';
 import { AxeBuilder } from '@axe-core/playwright';
 import { serveSite } from '../lib/serve.mjs';
-import { inventedCheck } from './invented.mjs';
+import { inventedCheck, inventedExtract, inventedFromExtract } from './invented.mjs';
 import { formsCheck } from './forms.mjs';
 import { generatedImages } from './images.mjs';
 import { styleFingerprint, dhash, embedImage, uniformity } from './style.mjs';
@@ -88,7 +88,7 @@ export async function scoreRun({ runDir, brief, browser, bench }) {
       for (const v of axe.violations) by[v.impact] = (by[v.impact] || 0) + 1;
       score.axe = { violations: axe.violations.length, nodes: axe.violations.reduce((n, v) => n + v.nodes.length, 0), by_impact: by, rules: axe.violations.map(v => v.id) };
     } catch (e) { score.axe = { error: String(e.message || e) }; }
-    score.invented = await inventedCheck(page, brief.factsText).catch(e => ({ error: String(e.message || e) }));
+    score.invented = await inventedCheck(page, brief.factsText, join(runDir, 'page-extract.json')).catch(e => ({ error: String(e.message || e) }));
 
     // 5. style fingerprint for the sameness score (before the form check changes the page)
     score.style = await styleFingerprint(page).catch(e => ({ error: String(e.message || e) }));
@@ -105,6 +105,41 @@ export async function scoreRun({ runDir, brief, browser, bench }) {
   } finally {
     await server.close();
   }
+  writeFileSync(outFile, JSON.stringify(score, null, 2));
+  return score;
+}
+
+// Claims-only rescore (Dec 15, 2026): reloads the page at desktop width like scoreRun does for
+// the invented check, saves what it reads to page-extract.json, and replaces score.invented.
+// Everything else in score.json is kept. The first time, the earlier result is kept as
+// score.invented_legacy. With offline: true it reuses page-extract.json and opens no browser.
+export async function rescoreInvented({ runDir, brief, browser, offline }) {
+  const outFile = join(runDir, 'score.json');
+  const score = JSON.parse(readFileSync(outFile, 'utf8'));
+  if (!score.built) return score;
+  const extractFile = join(runDir, 'page-extract.json');
+  let extract;
+  if (offline && existsSync(extractFile)) extract = JSON.parse(readFileSync(extractFile, 'utf8'));
+  else {
+    const extra = {};
+    for (const a of brief.assets || []) {
+      const body = readFileSync(a.abs, 'utf8');
+      extra['/' + basename(a.rel)] = body;
+      if (basename(a.rel) === 'factory.json') extra['/api/factory'] = body;
+    }
+    const server = await serveSite(join(runDir, 'work', 'site'), extra);
+    try {
+      const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      const page = await ctx.newPage();
+      await page.goto(server.url, { waitUntil: 'domcontentloaded', timeout: 20000 }).catch(() => {});
+      await page.waitForLoadState('networkidle', { timeout: 4000 }).catch(() => {});
+      extract = await inventedExtract(page);
+      writeFileSync(extractFile, JSON.stringify(extract));
+      await ctx.close();
+    } finally { await server.close(); }
+  }
+  if (!score.invented_legacy && score.invented && score.invented.checker !== 'derived-2026-12-15') score.invented_legacy = score.invented;
+  score.invented = inventedFromExtract(extract, brief.factsText);
   writeFileSync(outFile, JSON.stringify(score, null, 2));
   return score;
 }

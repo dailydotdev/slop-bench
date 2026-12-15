@@ -15,6 +15,7 @@ import { spawn } from 'node:child_process';
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, statSync, createWriteStream, renameSync, chmodSync } from 'node:fs';
 import { join, dirname, relative } from 'node:path';
 import { createHash } from 'node:crypto';
+import { perTurn, totalsOf } from './usage.mjs';
 
 const [jobPath, workDir, outDir] = process.argv.slice(2);
 if (!jobPath || !workDir || !outDir) {
@@ -329,13 +330,13 @@ async function turn(message, sessionId, step) {
     final_text: typeof res.result === 'string' ? res.result.slice(-1500) : null,
     stderr: r.stderr || undefined,
   };
+  // A resumed session reports running totals (Claude: cost, Codex: tokens); keep each turn's
+  // own share and the raw numbers in entry.reported (runner/usage.mjs).
+  Object.assign(entry, perTurn([...record.turns, entry], job.mode === 'mock' ? 'mock' : job.agent_kind).at(-1));
   record.turns.push(entry);
+  record.usage_basis = 'per-turn';
   const T = record.totals;
-  T.cost_usd = entry.cost_usd === null || T.cost_usd === null ? null : T.cost_usd + entry.cost_usd; // Codex: tokens only
-  if (entry.reasoning_tokens) T.reasoning_tokens = (T.reasoning_tokens || 0) + entry.reasoning_tokens;
-  T.input_tokens += entry.input_tokens; T.output_tokens += entry.output_tokens;
-  T.cache_read_tokens += entry.cache_read_tokens; T.cache_write_tokens += entry.cache_write_tokens;
-  T.model_turns += entry.model_turns; T.agent_ms += entry.agent_ms;
+  Object.assign(T, totalsOf(record.turns, T)); // Codex: cost stays null (tokens only)
   if (entry.cost_unknown) T.cost_unknown = true; // a cut-off Claude turn reports no cost (tokens from the stream)
   save();
   return { entry, res: { ...res, result: res.result } };

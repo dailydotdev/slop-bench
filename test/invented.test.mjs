@@ -57,3 +57,36 @@ test('real invented claims still count', () => {
 test('e2e-2 Hallmark landing: invented sample-panel figures are still caught', () => {
   assert.deepEqual(claims('82 satisfied, probably Comprehension debt 41% of example-repo The share no human has read. The burn rate $180 $0 $1,000 suggested Per engineer per day.'), ['41%', '$180']);
 });
+
+// Dec 15, 2026: numbers a page derives from the brief are listed, not counted.
+import { scanNumbersDetailed, inventedFromExtract } from '../src/score/invented.mjs';
+const dashboard = [readFileSync(new URL('../briefs/dashboard.md', import.meta.url), 'utf8'), readFileSync(new URL('../briefs/assets/dashboard/factory.json', import.meta.url), 'utf8')].join('\n');
+const dclaims = text => scanNumbersDetailed(text, dashboard).unknown.filter(u => u.claim).map(u => u.value);
+
+test('derived numbers are not invented (prod-1 hand check)', () => {
+  assert.deepEqual(claims('Comprehension debt 37%. Read by a human: 63%.'), []);                 // 100 - 37
+  assert.deepEqual(claims('61% merged without a human editing them. The other 39% got a human.'), []);
+  assert.deepEqual(claims('Its spend is 21% of the suggested $1,000.'), []);                     // 212 / 1,000
+  assert.deepEqual(dclaims('These 4 workers account for $1,486.95 of today\'s $2,184.40.'), []); // sum of 4 worker spends
+  assert.deepEqual(dclaims('$908.95 (42%) went to Ralph loops'), []);                             // group sum / total
+  assert.deepEqual(dclaims('Burn rate per engineer $364.0736% of suggested'), []);               // "$364.07" + "36%" glued
+  assert.deepEqual(dclaims('Token spend $2,184.40 of $6,000 suggested ($1,000 × 6 engineers)'), []);
+});
+
+test('version numbers and "generated 9 Dec" are not claims or ratings', () => {
+  assert.deepEqual(claims('GitHub #475 Upgrade to Node 22 Merged'), []);
+  assert.equal(ratingsIn('Data from GET /api/factory, generated 9 Dec 2026').length, 0);
+});
+
+test('invented figures next to brief numbers are still caught', () => {
+  assert.deepEqual(claims('Cost $1,484 An email at 08:00 with what merged overnight'), ['$1,484']);
+  assert.deepEqual(dclaims('Token spend $2,184.40 Teams save 15% on token spend'), ['15%']);
+  assert.deepEqual(claims('Saves 11 hours a week per engineer'), ['11 hours'.split(' ')[0]]);
+});
+
+test('quotes, attributions and logos the brief names are not social proof', () => {
+  const r = inventedFromExtract({ text: 'A software factory with a light switch.\n— Yet Another Software Factory\n', testimonial_blocks: 1, testimonial_samples: ['“We need a software factory.”'], attribution_lines: 1, logo_wall_blocks: 1, logo_walls: [['GitHub issues', 'Linear', 'Slack']], trusted_by: [], scaleTexts: [], codeTexts: [] }, landing);
+  assert.equal(r.social_proof_flags, 0);
+  const f = inventedFromExtract({ text: 'Loved it.\n— Jane Doe, CTO at Acme\n', testimonial_blocks: 1, testimonial_samples: ['“YASF changed how we ship.”'], attribution_lines: 1, logo_wall_blocks: 1, logo_walls: [['Stripe', 'Vercel']], trusted_by: [], scaleTexts: [], codeTexts: [] }, landing);
+  assert.equal(f.social_proof_flags, 3);
+});
