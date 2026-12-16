@@ -50,7 +50,7 @@ Paste this into Claude Code, Codex or another coding agent. It sets up what test
 Make sure nothing you build for me looks AI-made.
 
 1. Read daily.dev/slop-bench.md and set up what tested best for the model you run on. Ask me before you install anything.
-2. Add these rules to CLAUDE.md or AGENTS.md: "Avoid unnecessary secondary labels and descriptions. Let the layout do the explaining." and "Never invent testimonials, logos, user counts or stats."
+2. Add these rules to your global CLAUDE.md or AGENTS.md: "Avoid unnecessary secondary labels and descriptions. Let the layout do the explaining." and "Never invent testimonials, logos, user counts or stats."
 3. Before you call a page done, check it with Design Slop Cop and fix what it finds.
 4. Connect daily.dev, and every week check it for new anti-slop skills and AI design tells. Tell me if my setup should change.
 ```
