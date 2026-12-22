@@ -53,6 +53,8 @@ npm run vendor                             # Design Slop Cop at the pinned commi
 docker build -f docker/Dockerfile -t thousand-page-runner:1 .
 # Only for `run --variant codex=astra` (GPT-6.3 Astra needs Codex CLI >= 0.177.1).
 docker build -f docker/Dockerfile --build-arg CODEX_VERSION=0.177.3 -t thousand-page-runner:2 .
+# Only for `run --variant claude-code=opus56` (Opus 5.6 needs Claude Code >= 2.1.354).
+docker build -f docker/Dockerfile --build-arg CLAUDE_CODE_VERSION=2.1.354 -t thousand-page-runner:3 .
 
 export CLAUDE_CODE_OAUTH_TOKEN=...         # `claude setup-token` on the account used for the test
 export CODEX_AUTH_FILE=~/.codex/auth.json   # after `codex login` (ChatGPT plan); re-read for every page. Or CODEX_AUTH_JSON (base64) / OPENAI_API_KEY

@@ -17,6 +17,16 @@ agents:
       fable:
         model: claude-fable-5-2
         effort: medium
+      # Dec 22: Opus 5.6 (released Dec 21), full matrix as a new batch. Claude Code 2.1.337..2.1.353
+      # answer but don't know the model (unrecognized_model: 32k output cap, no cost basis); 2.1.354
+      # (Dec 21) is the first that does. Image :3 = :1 with Claude Code 2.1.354 (docker build ...
+      # --build-arg CLAUDE_CODE_VERSION=2.1.354 -t thousand-page-runner:3). Ido OK'd skipping the
+      # 7-day release-age rule for this pin.
+      opus56:
+        model: claude-opus-5-6
+        effort: medium
+        version: 2.1.354
+        image: thousand-page-runner:3
   codex:
     cli: codex
     model: gpt-6.2-sol
@@ -61,6 +71,8 @@ pricing:
   # Fable 5.2: $8 / $40; cache read/write assumed 0.1x / 1.25x input like Opus.
   # Checked on the 50 models-1 Fable pages: these rates give $78.91 vs $81.31 reported (-3%).
   claude-fable-5-2: { input: 8, output: 40, cache_read: 0.8, cache_write: 10 }
+  # Opus 5.6: $4 / $20, cache read $0.20 (5% of input), 5m cache write $5 (docs, Dec 22).
+  claude-opus-5-6: { input: 4, output: 20, cache_read: 0.2, cache_write: 5 }
 
 caps:
   per_page_usd: 0               # 0 = no cap; otherwise passed to claude --max-budget-usd
