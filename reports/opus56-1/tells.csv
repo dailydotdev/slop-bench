@@ -1,0 +1,21 @@
+setup,entrant,accent_stripe,colored_glows,faq_accordion,gradients,hero_eyebrow_pill,hero_font_mix,numbered_steps,perma_dark_mode,purple_accent,stat_banner_row
+"Google DESIGN.md spec (write, lint, build)",claude-code__google-design-md,0,0,0,0,0,0,28,12,0,28
+anti-ui-slop (UIZZE),claude-code__anti-ui-slop,44,0,4,12,0,0,36,4,0,40
+"Borrowed brand DESIGN.md (Linear, from awesome-design-md)",claude-code__awesome-design-md,0,0,8,8,0,0,24,100,0,36
+Emil Kowalski's skills,claude-code__emil-kowalski,36,0,0,36,0,0,28,0,0,28
+Anthropic frontend-design,claude-code__frontend-design,36,0,0,24,0,4,24,24,0,24
+Hallmark,claude-code__hallmark,12,0,0,0,0,0,28,52,0,24
+Google Modern Web Guidance,claude-code__modern-web-guidance,32,0,0,32,0,0,44,16,0,44
+No skill,claude-code__no-skill,44,0,0,12,4,4,20,16,0,32
+One-line prompt (@luinlee),claude-code__one-line-prompt,20,4,0,32,0,0,32,20,0,0
+Refero skill,claude-code__refero,24,0,8,16,0,0,24,12,0,36
+Taste Skill,claude-code__taste-skill,24,0,4,56,0,0,28,8,0,36
+tastemaker,claude-code__tastemaker,32,0,0,28,0,4,28,16,0,36
+ui-skills (ibelick),claude-code__ui-skills,48,0,0,12,0,0,32,16,0,36
+UI UX Pro Max,claude-code__ui-ux-pro-max,32,4,8,20,0,0,36,24,0,36
+unslop (heydamir),claude-code__unslop-heydamir,32,0,0,32,0,0,16,16,0,32
+Unslop UI playbook,claude-code__unslop-ui,36,0,0,0,0,0,36,0,0,28
+ux-skill (Laith0003),claude-code__ux-skill,16,0,12,12,0,8,48,8,0,24
+frontend-design-deslop (samber),claude-code__frontend-design-deslop,56,0,0,0,4,4,36,24,0,28
+huashu-design,claude-code__huashu-design,60,0,0,44,0,0,52,12,4,20
+Impeccable,claude-code__impeccable,32,0,0,20,4,0,32,20,0,28

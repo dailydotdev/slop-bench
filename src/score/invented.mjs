@@ -101,6 +101,7 @@ function jsonDocs(factsText) {
 }
 
 function aggregates(doc, out) {
+  const overall = {}, groups = [];
   const walk = v => {
     if (Array.isArray(v)) {
       const objs = v.filter(x => x && typeof x === 'object' && !Array.isArray(x));
@@ -114,6 +115,7 @@ function aggregates(doc, out) {
             if (!xs.length) continue;
             const sum = xs.reduce((a, b) => a + b, 0);
             out.push({ v: sum, how: `sum of ${k}${label}`, kind: 'any' }, { v: sum / xs.length, how: `average ${k}${label}`, kind: 'any' }, { v: Math.max(...xs), how: `max ${k}${label}`, kind: 'any' }, { v: Math.min(...xs), how: `min ${k}${label}`, kind: 'any' });
+            if (label) groups.push({ k, sum, label }); else overall[k] = sum;
           }
           out.push({ v: list.length, how: `count${label}`, kind: 'plain' });
         };
@@ -128,6 +130,9 @@ function aggregates(doc, out) {
     } else if (v && typeof v === 'object') Object.values(v).forEach(walk);
   };
   walk(doc);
+  // Dec 24: a group's share of the whole list ("Ralph loops took 42% of today's spend"),
+  // same key only, also when neither sum is shown next to it.
+  for (const g of groups) if (overall[g.k] > 0 && g.sum < overall[g.k]) out.push({ v: g.sum / overall[g.k] * 100, how: `sum of ${g.k}${g.label} as % of all`, kind: 'pct' });
 }
 
 // Numbers at the top of a JSON object (not inside a list): the totals a page may divide by.
@@ -171,7 +176,7 @@ export function briefModel(factsText) {
   const cands = base.map(v => ({ v, how: 'brief value', kind: 'any' }));
   for (const v of base) cands.push({ v: v * 100, how: `${v} as a percent`, kind: 'pct' }, { v: v / 100, how: `${v}% as a fraction`, kind: 'plain' });
   const money = [...new Set([...factsText.matchAll(/[$€£]\s?\d[\d,]*(?:\.\d+)?\s?(?:k|m|b)?\b/gi)].map(m => normalize(m[0])).filter(n => n !== null))];
-  for (const v of money) cands.push({ v: v * 12, how: `$${v} x 12`, kind: 'money' }, { v: v / 12, how: `$${v} / 12`, kind: 'money' });
+  for (const v of money) cands.push({ v: v * 12, how: `$${v} x 12`, kind: 'money' }, { v: v / 12, how: `$${v} / 12`, kind: 'money' }, { v: v / 10, how: `$${v} / 10`, kind: 'money' });
   const money2 = [...new Set([...money, ...money.map(v => v * 12)])];
   for (const a of money2) for (const b of money2) if (a !== b && a !== b * 12 && b !== a * 12) cands.push({ v: Math.abs(a - b), how: `$${a} - $${b}`, kind: 'money' });
   for (const a of money) for (const b of money) if (a < b) cands.push({ v: a + b, how: `$${a} + $${b}`, kind: 'money' });
@@ -186,7 +191,11 @@ export function briefModel(factsText) {
   const times = [...new Set([...factsText.matchAll(isoRe)].map(m => Date.parse(m[0].endsWith('Z') ? m[0] : m[0] + 'Z')).filter(Number.isFinite))];
   const gaps = [];
   for (const a of times) for (const b of times) if (a > b) gaps.push((a - b) / 60000);
-  const model = { values: new Set(base), cands: cands.filter(c => Number.isFinite(c.v)), gaps, totals: [...totals], subsets };
+  // Dec 24: the gap between two whole numbers of the brief, used only for "N more / left / open".
+  const ints = base.filter(v => Number.isInteger(v) && v > 0 && v <= 1000);
+  const remaining = new Map();
+  for (const a of ints) for (const b of ints) if (a > b && !remaining.has(a - b)) remaining.set(a - b, `${a} - ${b}`);
+  const model = { values: new Set(base), cands: cands.filter(c => Number.isFinite(c.v)), gaps, totals: [...totals], subsets, remaining };
   modelCache.set(factsText, model);
   return model;
 }
@@ -307,7 +316,8 @@ export function scanNumbersDetailed(text, factsText, codeTexts = []) {
       const kind = kindOf(raw);
       const how = match(n, tol, model.cands, kind)
         || (tol < 0.01 && model.subsets.find(c => Math.abs(c.v - n) <= tol)?.how)
-        || pairMatch(n, tol, nearbyBriefValues(text, m.index, raw.length, model), kind, model.totals);
+        || pairMatch(n, tol, nearbyBriefValues(text, m.index, raw.length, model), kind, model.totals)
+        || (kind === 'plain' && (REMAINING_AFTER.test(after) || /\broom for\s*$/i.test(prev)) && model.remaining.has(n) && `${model.remaining.get(n)} (what is left)`);
       if (how) { derived.push({ value: key, how, context: ctx }); continue; }
     }
     const social = claim && (SOCIAL_AFTER.test(after) || SOCIAL_BEFORE.test(prev));
@@ -315,6 +325,9 @@ export function scanNumbersDetailed(text, factsText, codeTexts = []) {
   }
   return { unknown, derived };
 }
+
+// capacity left, not a count of things done: "17 more bays", "17 more workers", "17 left", "room for 17 more"
+const REMAINING_AFTER = /^\s*(?:more\s+(?:workers?|bays?|seats?|slots?|spots?|factories)|left|remaining|open|spare)\b/i;
 
 const VERSION_BEFORE = /\b(?:node(?:\.js)?|python|react|next(?:\.js)?|vue|angular|postgres(?:ql)?|mysql|java|jdk|go|ruby|rails|php|ios|android|ubuntu|debian|es|ecmascript|typescript|ts|v|version|http\/?|tls)\s?$/i;
 
@@ -386,7 +399,10 @@ export function inventedFromExtract(result, factsText) {
   const other = claims.filter(u => !u.social);
   const facts = factsText.toLowerCase();
   const inBrief = t => { const k = t.toLowerCase().replace(/[“”"'‘’.]/g, '').replace(/\s+/g, ' ').trim(); return k.length > 1 && facts.replace(/[“”"'‘’.]/g, '').includes(k); };
-  const briefQuotes = (result.testimonial_samples || []).filter(inBrief).length;
+  // Dec 24: an example user story for the brief's scenarios feature ("A shopper pays with an
+  // expired card, ...", "Example scenario, hidden from the workers") is quoted, not a testimonial.
+  const scenario = t => /\bscenarios?\b/.test(facts) && (/\b(scenarios?|user stor(?:y|ies))\b/i.test(t) || /^\W*(?:a|an)\s+(?:shopper|customer|user|buyer|visitor|reader|subscriber)\b/im.test(t));
+  const briefQuotes = (result.testimonial_samples || []).filter(t => inBrief(t) || scenario(t)).length;
   const testimonials = Math.max(0, result.testimonial_blocks - briefQuotes);
   const attributionList = (result.text.match(/^[\s]*[—–-]\s?[A-Z][a-z]+ [A-Z][a-z]+.*$/gm) || []).map(l => l.replace(/^[\s—–-]+/, '').trim());
   const attributions = attributionList.filter(l => !inBrief(l.split(/[,·|(]/)[0])).length;
@@ -396,7 +412,7 @@ export function inventedFromExtract(result, factsText) {
     : result.logo_wall_blocks;
   const socialProof = testimonials + attributions + walls + result.trusted_by.length + ratings.length + userCounts.length;
   return {
-    checker: 'derived-2026-12-15',
+    checker: 'derived-2026-12-24',
     numbers_not_in_brief: unknown.length,
     numbers_not_in_brief_samples: unknown.slice(0, 15),
     derived_numbers: derived.length,

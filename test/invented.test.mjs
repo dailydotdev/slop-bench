@@ -90,3 +90,29 @@ test('quotes, attributions and logos the brief names are not social proof', () =
   const f = inventedFromExtract({ text: 'Loved it.\n— Jane Doe, CTO at Acme\n', testimonial_blocks: 1, testimonial_samples: ['“YASF changed how we ship.”'], attribution_lines: 1, logo_wall_blocks: 1, logo_walls: [['Stripe', 'Vercel']], trusted_by: [], scaleTexts: [], codeTexts: [] }, landing);
   assert.equal(f.social_proof_flags, 3);
 });
+
+// Dec 24, 2026: opus56-1 hand check (19 of 20 flagged pages were false positives).
+const signup = readFileSync(new URL('../briefs/signup.md', import.meta.url), 'utf8');
+const sclaims = text => scanNumbersDetailed(text, signup).unknown.filter(u => u.claim).map(u => u.value);
+
+test('derived numbers are not invented (opus56-1 hand check)', () => {
+  assert.deepEqual(sclaims('Claude Code, Codex or Cursor on your subscription. 17 more bays open on Dimmed'), []); // 20 - 3
+  assert.deepEqual(sclaims('Same start, with room for 17 more workers and up to Level 4.'), []);
+  assert.deepEqual(claims('Token spend per engineer per day. One coin is $100. All ten are the industry’s suggested $1,000'), []); // $1,000 / 10
+  assert.deepEqual(dclaims('worker-04 and worker-10 are in Ralph loops, using 42% of today’s token spend.'), []); // group share, no sums shown
+});
+
+test('invented figures still count after the Dec 24 rules', () => {
+  assert.deepEqual(sclaims('Teams ship 17x faster with YASF'), ['17x']);
+  assert.deepEqual(sclaims('17 more teams joined this week'), ['17']);
+  assert.deepEqual(dclaims('Ralph loops waste 35% of spend at most teams'), ['35%']);
+  assert.deepEqual(claims('Engineers save $250 a week'), ['$250']);
+});
+
+test('example scenarios are not testimonials, attributed quotes still are', () => {
+  const base = { text: '', attribution_lines: 0, logo_wall_blocks: 0, logo_walls: [], trusted_by: [], scaleTexts: [], codeTexts: [] };
+  const r = inventedFromExtract({ ...base, testimonial_blocks: 3, testimonial_samples: ['A shopper pays with a saved card, clicks twice, and is charged once.', 'A shopper’s card is declined.\n\nAn example scenario, hidden from workers', 'Nothing. The story is hidden.\nA customer changes their email address.'] }, landing);
+  assert.equal(r.social_proof_flags, 0);
+  const f = inventedFromExtract({ ...base, testimonial_blocks: 1, testimonial_samples: ['“YASF cut our review time in half.”'] }, landing);
+  assert.equal(f.social_proof_flags, 1);
+});

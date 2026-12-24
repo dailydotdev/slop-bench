@@ -2,6 +2,7 @@
 // GPT-6.2 Sol vs models-1 on Fable 5.2 / GPT-6.3 Astra). Reads each batch's report/pages.csv (run
 // `report` first) and the pages' style fingerprints; writes <out>/compare.html, compare.csv and
 // fold thumbnails under <out>/compare-thumbs/<batch>/<page-id>.webp.
+//   [--agents claude-code] keeps only those agents' pages.
 //   node scripts/compare-batches.mjs --batches prod-1,models-1 --setups no-skill,one-line-prompt --out results/models-1/report/standalone
 import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -12,6 +13,7 @@ const arg = k => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? proc
 const batches = (arg('batches') || '').split(',').filter(Boolean);
 const setups = (arg('setups') || 'no-skill,one-line-prompt').split(',');
 const out = arg('out');
+const onlyAgents = arg('agents') ? arg('agents').split(',') : null; // e.g. --agents claude-code
 if (batches.length < 2 || !out) { console.error('usage: --batches a,b [--setups x,y] --out DIR'); process.exit(2); }
 
 function parseCsv(text) {
@@ -44,6 +46,7 @@ for (const b of batches) {
   for (const [a, x] of Object.entries(lock.agents || {})) models[`${b}:${a}`] = `${x.model} (${x.effort})`;
   for (const r of parseCsv(readFileSync(join('results', b, 'report', 'pages.csv'), 'utf8'))) {
     if (!setups.includes(r.setup)) continue;
+    if (onlyAgents && !onlyAgents.includes(r.agent)) continue;
     pages.push({ ...r, batch: b, group: `${b}:${r.agent}:${r.setup}`, built: bool(r.built), fp: bool(r.built) ? loadFingerprint(join('results', b, 'runs', r.run_id)) : null });
   }
 }
