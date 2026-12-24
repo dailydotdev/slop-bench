@@ -6,7 +6,7 @@
 //   slop-bench/fold/<page>   1440 px first screen, as captured (the page dialog)
 //   slop-bench/full/<page>   1440 px full page, capped at 9,000 px tall
 // <page> is the site's page id: <model>__<setup>__<brief>__r<run>, where the model
-// comes from the batch and agent (prod-1: opus / sol, models-1: fable / astra).
+// comes from the batch and agent (prod-1: opus / sol, models-1: fable / astra, opus56-1: opus56).
 //
 //   CLOUDINARY_URL=cloudinary://KEY:SECRET@NAME node scripts/publish-site-shots.mjs [--dry-run] [--only=<page>]
 //
@@ -18,7 +18,7 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import sharp from 'sharp';
 
-const BATCHES = { 'prod-1': { 'claude-code': 'opus', codex: 'sol' }, 'models-1': { 'claude-code': 'fable', codex: 'astra' } };
+const BATCHES = { 'prod-1': { 'claude-code': 'opus', codex: 'sol' }, 'models-1': { 'claude-code': 'fable', codex: 'astra' }, 'opus56-1': { 'claude-code': 'opus56' } };
 const FOLDER = 'slop-bench';
 const FULL_MAX_H = 9000;
 const CONCURRENCY = 6;
