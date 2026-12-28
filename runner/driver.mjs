@@ -15,7 +15,7 @@ import { spawn } from 'node:child_process';
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, statSync, createWriteStream, renameSync, chmodSync } from 'node:fs';
 import { join, dirname, relative } from 'node:path';
 import { createHash } from 'node:crypto';
-import { perTurn, totalsOf } from './usage.mjs';
+import { perTurn, totalsOf, tokensFromModelUsage } from './usage.mjs';
 
 const [jobPath, workDir, outDir] = process.argv.slice(2);
 if (!jobPath || !workDir || !outDir) {
@@ -189,7 +189,8 @@ function claudeResult(last) {
     session_id: last.session_id || null,
     result: typeof last.result === 'string' ? last.result : null,
     cost_usd: last.total_cost_usd || 0,
-    usage: { input_tokens: u.input_tokens || 0, output_tokens: u.output_tokens || 0, cache_read_tokens: u.cache_read_input_tokens || 0, cache_write_tokens: u.cache_creation_input_tokens || 0 },
+    usage: last.modelUsage ? tokensFromModelUsage(last.modelUsage)
+      : { input_tokens: u.input_tokens || 0, output_tokens: u.output_tokens || 0, cache_read_tokens: u.cache_read_input_tokens || 0, cache_write_tokens: u.cache_creation_input_tokens || 0 },
     num_turns: last.num_turns || 0,
     duration_ms: last.duration_ms || 0,
   };
@@ -325,12 +326,12 @@ async function turn(message, sessionId, step) {
     cost_usd: res.cost_usd ?? null, cost_unknown: res.cost_unknown || undefined,
     input_tokens: u.input_tokens || 0, output_tokens: u.output_tokens || 0,
     cache_read_tokens: u.cache_read_tokens || 0, cache_write_tokens: u.cache_write_tokens || 0,
-    reasoning_tokens: u.reasoning_tokens || undefined,
+    reasoning_tokens: u.reasoning_tokens || undefined, tokens_from: u.tokens_from,
     model_turns: res.num_turns || 0, items: res.items, agent_ms: res.duration_ms || (Date.now() - t0),
     final_text: typeof res.result === 'string' ? res.result.slice(-1500) : null,
     stderr: r.stderr || undefined,
   };
-  // A resumed session reports running totals (Claude: cost, Codex: tokens); keep each turn's
+  // A resumed session reports running totals (Claude: cost and tokens, Codex: tokens); keep each turn's
   // own share and the raw numbers in entry.reported (runner/usage.mjs).
   Object.assign(entry, perTurn([...record.turns, entry], job.mode === 'mock' ? 'mock' : job.agent_kind).at(-1));
   record.turns.push(entry);

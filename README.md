@@ -2,7 +2,7 @@
 
 **We had AI build 1,600 websites to find out what actually stops AI slop.**
 
-| 1,600 | 2.3B | 2,639 | $2,000 |
+| 1,600 | 2.6B | 2,639 | $2,000 |
 |---|---|---|---|
 | websites built | tokens used | AI tells caught | in API costs |
 
