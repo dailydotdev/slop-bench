@@ -1,0 +1,22 @@
+[
+  {
+    "entrant": "claude-code__impeccable",
+    "name": "Impeccable",
+    "source": "https://github.com/pbakaus/impeccable",
+    "skill": "impeccable",
+    "versions": [
+      {
+        "skill_folder": "e9a12b51be58",
+        "skill_md": "6fcdb5076704",
+        "pages": 8,
+        "commits": []
+      },
+      {
+        "skill_folder": "158a40b55618",
+        "skill_md": "60c6951607fd",
+        "pages": 17,
+        "commits": []
+      }
+    ]
+  }
+]

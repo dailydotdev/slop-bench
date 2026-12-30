@@ -3,11 +3,15 @@
 // `report` first) and the pages' style fingerprints; writes <out>/compare.html, compare.csv and
 // fold thumbnails under <out>/compare-thumbs/<batch>/<page-id>.webp.
 //   [--agents claude-code] keeps only those agents' pages.
+//   A batch already published in reports/<batch>/pages.csv is read from there (it has the later count fixes).
+//   [--title "..."] replaces the page's heading.
 //   node scripts/compare-batches.mjs --batches prod-1,models-1 --setups no-skill,one-line-prompt --out results/models-1/report/standalone
 import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { sameness, loadFingerprint } from '../src/report/sameness.mjs';
+import { openNotes } from '../src/report/build.mjs';
+import { loadBench } from '../src/lib/config.mjs';
 
 const arg = k => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : null; };
 const batches = (arg('batches') || '').split(',').filter(Boolean);
@@ -41,10 +45,14 @@ const e = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&l
 // Pages and the model each agent ran on, per batch.
 const pages = [];
 const models = {};
+const notes = new Set();
+const bench = loadBench();
 for (const b of batches) {
   const lock = JSON.parse(readFileSync(join('results', b, 'lock.json'), 'utf8'));
   for (const [a, x] of Object.entries(lock.agents || {})) models[`${b}:${a}`] = `${x.model} (${x.effort})`;
-  for (const r of parseCsv(readFileSync(join('results', b, 'report', 'pages.csv'), 'utf8'))) {
+  for (const n of openNotes(bench, lock)) notes.add(n);
+  const published = join('reports', b, 'pages.csv');
+  for (const r of parseCsv(readFileSync(existsSync(published) ? published : join('results', b, 'report', 'pages.csv'), 'utf8'))) {
     if (!setups.includes(r.setup)) continue;
     if (onlyAgents && !onlyAgents.includes(r.agent)) continue;
     pages.push({ ...r, batch: b, group: `${b}:${r.agent}:${r.setup}`, built: bool(r.built), fp: bool(r.built) ? loadFingerprint(join('results', b, 'runs', r.run_id)) : null });
@@ -136,9 +144,9 @@ table{border-collapse:collapse;background:#fff}th,td{padding:6px 10px;border-bot
 tr.new td{background:#f4f8ff}.muted{color:#666}.scroll{overflow-x:auto}
 .row{display:flex;gap:8px;align-items:flex-start;margin-bottom:8px}.lbl{width:110px;flex:none;font-size:12px}figure{margin:0;width:200px}figure img{width:200px;border:1px solid #ddd;display:block}figcaption{font-size:11px;color:#555}figure.none{height:120px;border:1px dashed #ccc}
 </style></head><body>
-<h1>Same setups, newer models: ${e(batches.join(' vs '))}</h1>
+<h1>${e(arg('title') || 'Same setups, newer models')}: ${e(batches.join(' vs '))}</h1>
 <p>Setups: ${setups.map(e).join(', ')}. Same briefs, scripts, timeouts and scorer in every batch; only the models changed. ${batches.map(b => `<b>${e(b)}</b>: ${agents.map(a => `${agentName[a] || a} ${e(models[`${b}:${a}`] || '?')}`).join(', ')}`).join('; ')}.</p>
-<p class="muted">Slop Cop: lower is better. Sameness is 0-100 (higher = more alike). Claude Code cost is the API-equivalent price Claude Code reports (* = includes an estimate for a cut-off page); Codex reports tokens only. Highlighted rows are the newer batch.${(() => { const n = batches.map(b => new Set(pages.filter(p => p.batch === b).map(p => p.run)).size); return new Set(n).size > 1 ? ` Runs per brief differ: ${batches.map((b, i) => `${e(b)} ${n[i]}`).join(', ')}, so the smaller batch's numbers are rougher; House style needs 2+ runs of a brief.` : ''; })()}</p>
+<p class="muted">Slop Cop: lower is better. Sameness is 0-100 (higher = more alike). Claude Code cost is the API-equivalent price Claude Code reports (* = includes an estimate for a cut-off page); Codex reports tokens only. ${[...notes].map(n => `${e(n)} `).join('')}Highlighted rows are the newer batch.${(() => { const n = batches.map(b => new Set(pages.filter(p => p.batch === b).map(p => p.run)).size); return new Set(n).size > 1 ? ` Runs per brief differ: ${batches.map((b, i) => `${e(b)} ${n[i]}`).join(', ')}, so the smaller batch's numbers are rougher; House style needs 2+ runs of a brief.` : ''; })()}</p>
 ${agents.map(a => `<h2>${e(agentName[a] || a)}</h2><div class="scroll">${table(a)}</div>`).join('')}
 <h2>Pages</h2><p class="muted">First screen at 1440 px, all runs of each brief.</p>
 ${agents.map(a => setups.map(s => `<h3>${e(agentName[a] || a)} · ${e(s)}</h3>${wall(a, s)}`).join('')).join('')}

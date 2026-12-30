@@ -14,7 +14,9 @@ import { p } from './config.mjs';
 
 export function authEnv(bench, agent) {
   const env = {};
-  for (const k of bench.agents?.[agent]?.auth_env || []) if (process.env[k]) env[k] = process.env[k];
+  const a = bench.agents?.[agent] || {};
+  // auth_as: the name the agent reads the key under (an OpenRouter key goes in ANTHROPIC_AUTH_TOKEN).
+  for (const k of a.auth_env || []) if (process.env[k]) env[a.auth_as || k] = process.env[k];
   // CODEX_AUTH_FILE (e.g. ~/.codex/auth.json) is read fresh for every page, so a new
   // `codex login` on the Mac reaches the next container. The value never hits a command line.
   if (agent === 'codex' && process.env.CODEX_AUTH_FILE) {
@@ -79,7 +81,7 @@ export async function runInSandbox({ bench, job, runDir, isolation, mode, batch 
       '-v', `${p('runner')}:/bench/runner:ro`,
       '-v', `${p('fixtures')}:/bench/fixtures:ro`,
       '-w', '/work'];
-    const env = mode === 'mock' ? {} : { ...authEnv(bench, job.agent_kind) };
+    const env = mode === 'mock' ? {} : { ...bench.agents?.[job.agent_kind]?.env, ...authEnv(bench, job.agent_kind) };
     for (const k of d.pass_env || []) if (process.env[k]) env[k] = process.env[k];
     for (const k of Object.keys(env)) args.push('-e', k);    // value comes from our env, never the command line
     args.push(job.image || d.image, 'node', '/bench/runner/driver.mjs', '/bench/job.json', '/work', '/out'); // per-agent image (bench.yaml agents.<a>.image)

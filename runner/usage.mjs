@@ -19,12 +19,28 @@ const TOKEN_KEYS = ['input_tokens', 'output_tokens', 'cache_read_tokens', 'cache
 // tokens come from modelUsage, see tokensFromModelUsage).
 export const CUMULATIVE = { 'claude-code': ['cost_usd'], codex: TOKEN_KEYS, mock: [] };
 
+// Session cost so far from Claude Code's modelUsage (tokens per model, subagents included), for a
+// model it has no price for: its own total_cost_usd is a guess then. A running total on a resumed
+// session, like total_cost_usd. price: $ per million tokens.
+export function costFromTokens(modelUsage, price) {
+  let usd = 0;
+  for (const u of Object.values(modelUsage || {}))
+    usd += (u.inputTokens || 0) * price.input + (u.outputTokens || 0) * price.output + (u.cacheReadInputTokens || 0) * price.cache_read + (u.cacheCreationInputTokens || 0) * price.cache_write;
+  return round('cost_usd', usd / 1e6);
+}
+
 // Tokens of the whole Claude Code session, from the last result event's modelUsage. Its `usage` leaves
 // out subagents, helper models and any earlier result of the same turn (Claude Code sends another one
 // when a background task ends). `tokens_from` marks them as running totals, like total_cost_usd.
 export function tokensFromModelUsage(modelUsage) {
   const sum = k => Object.values(modelUsage || {}).reduce((a, u) => a + (u[k] || 0), 0);
   return { input_tokens: sum('inputTokens'), output_tokens: sum('outputTokens'), cache_read_tokens: sum('cacheReadInputTokens'), cache_write_tokens: sum('cacheCreationInputTokens'), tokens_from: 'modelUsage' };
+}
+
+// Agent turns and working time over all result events of one turn (each event reports its own part).
+export function sumResults(results) {
+  const sum = k => results.reduce((a, r) => a + (r[k] || 0), 0);
+  return { num_turns: sum('num_turns'), duration_ms: sum('duration_ms') };
 }
 
 // turns: [{ resumed, cost_usd, input_tokens, ... }] as reported (raw). Returns new turn

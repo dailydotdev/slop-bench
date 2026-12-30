@@ -12,7 +12,7 @@ function merge(a, b) {
   return a;
 }
 export function loadBench() {
-  const base = YAML.parse(readFileSync(p('config', 'bench.yaml'), 'utf8'));
+  const base = YAML.parse(readFileSync(p('config', 'bench.yaml'), 'utf8'), { merge: true });
   const local = p('config', 'local.yaml');
   return existsSync(local) ? merge(base, YAML.parse(readFileSync(local, 'utf8'))) : base;
 }

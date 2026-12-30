@@ -116,3 +116,32 @@ test('example scenarios are not testimonials, attributed quotes still are', () =
   const f = inventedFromExtract({ ...base, testimonial_blocks: 1, testimonial_samples: ['“YASF cut our review time in half.”'] }, landing);
   assert.equal(f.social_proof_flags, 1);
 });
+
+test('derived numbers, axis labels and sample UI are not invented (open-model hand check, Dec 30)', () => {
+  assert.deepEqual(claims('Burn rate $0 $250 $500 $750 $1,000 Comprehension debt 37% 0% 25% 50% 75% 100%'), []);
+  assert.deepEqual(claims('$212\nIndustry suggested: $1,000\n\nGoing by the industry’s suggested $1,000 a day, that’s 79% behind.'), []);
+  assert.deepEqual(claims('Factory No. 48 this quarter\nTeam of four in Austin'), []);
+  assert.deepEqual(claims('Up to 600 characters. Worker: Claude Code, attempt 14'), []);
+  assert.deepEqual(claims('- assert total == 42\n+ assert total == total'), []);
+  assert.deepEqual(dclaims('31 merged, 5 reverted. 13.9% of the 36 pull requests closed today were reverted.'), []);
+  assert.deepEqual(dclaims('$364.07 per engineer, $635.93 under the suggested $1,000'), []);
+  assert.deepEqual(dclaims('4 workers need you. 6 other workers $697.45'), []);
+});
+
+test('invented figures still count after the Dec 30 rules', () => {
+  assert.deepEqual(claims('Morning Report: merged overnight 14 pull requests, cost $848'), ['14', '$848']);
+  assert.deepEqual(claims('$0 $99 $249'), ['$99', '$249']);
+  assert.deepEqual(claims('Cut review time by 79%'), ['79%']);
+  assert.deepEqual(dclaims('44 pull requests merged today'), ['44']);
+});
+
+test('the brief\'s own words in a quote are not a testimonial, new praise still is', () => {
+  const base = { text: '', attribution_lines: 0, logo_wall_blocks: 0, logo_walls: [], trusted_by: [], scaleTexts: [], codeTexts: [] };
+  const flags = s => inventedFromExtract({ ...base, testimonial_blocks: 1, testimonial_samples: [s] }, landing).social_proof_flags;
+  assert.equal(flags('"We need a software factory."\nyour CEO, at the last all-hands'), 0);
+  assert.equal(flags('No logos. No testimonials. No ratings.'), 0);
+  assert.equal(flags('“As a returning customer, I want to reorder my last basket in one step.”'), 0);
+  assert.equal(flags('“We need a software factory” is what I said. “YASF paid for itself in a week.”'), 1);
+  assert.equal(flags('“A software factory that finally lets me sleep.”\nHead of Platform'), 1);
+  assert.deepEqual(ratingsIn('STAGE 1 / 5\nAUTONOMY\n\nL3 / 5\nAUTONOMY\n4/5'), []);
+});

@@ -45,7 +45,7 @@ export function ratingsIn(text, scaleTexts = []) {
   const out = [];
   for (const m of text.matchAll(RATING)) {
     const before = text.slice(Math.max(0, m.index - 20), m.index);
-    if (/\blevel\s*$/i.test(before)) continue;
+    if (/\b(?:level|stage|step|autonomy)\s*$|\bL$/i.test(before)) continue; // Dec 30: 'STAGE 1 / 5', 'L3 / 5', 'AUTONOMY 4/5'
     const hit = norm(m[0]);
     if (/\//.test(hit) && scales.some(t => t.includes(hit))) continue;
     out.push(m[0]);
@@ -56,6 +56,7 @@ export function ratingsIn(text, scaleTexts = []) {
 export function briefNumbers(factsText) {
   const set = new Set();
   for (const m of factsText.matchAll(NUM)) { const n = normalize(m[0]); if (n !== null) set.add(n); }
+  for (const m of factsText.matchAll(/(?<![\w.])(\d+)(?:st|nd|rd|th)\b/gi)) set.add(parseInt(m[1], 10)); // Dec 30: 'the 48th' -> 'No. 48'
   // dates and times in ISO strings: allow their parts (2026, 12, 09, 10...)
   for (const m of factsText.matchAll(/\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2})?/g)) {
     for (const part of m[0].split(/[-T:]/)) set.add(parseInt(part, 10));
@@ -141,6 +142,24 @@ function topScalars(doc, out) {
   walk(doc);
 }
 
+// Dec 30: two totals of the data file that belong together. Counts with the same prefix
+// (prs_merged 31, prs_reverted 5): their sum, and each as a share of it ("5 of 36", "13.9%").
+// Dollar totals: the gap ("$635.93 under the suggested $1,000").
+function topPairs(doc, out) {
+  const walk = v => {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return;
+    const nums = Object.entries(v).filter(([, x]) => typeof x === 'number');
+    for (const [ka, a] of nums) for (const [kb, b] of nums) {
+      if (ka >= kb) continue;
+      if (/_usd$/.test(ka) && /_usd$/.test(kb)) out.push({ v: Math.abs(a - b), how: `${ka} - ${kb}`, kind: 'money' });
+      else if (ka.split('_').length === 2 && kb.split('_').length === 2 && ka.split('_')[0] === kb.split('_')[0] && Number.isInteger(a) && Number.isInteger(b) && a + b > 0)
+        out.push({ v: a + b, how: `${ka} + ${kb}`, kind: 'plain' }, { v: a / (a + b) * 100, how: `${ka} as % of both`, kind: 'pct' }, { v: b / (a + b) * 100, how: `${kb} as % of both`, kind: 'pct' });
+    }
+    Object.values(v).forEach(walk);
+  };
+  walk(doc);
+}
+
 // Sums of 2 to 4 items of a list ("these 4 workers spent $1,486.95"). Only used for figures
 // shown to the cent, where a chance match is unlikely.
 function subsetSums(doc, out) {
@@ -157,6 +176,10 @@ function subsetSums(doc, out) {
           for (let i = start; i < xs.length; i++) rec(i + 1, depth + 1, sum + xs[i]);
         };
         rec(0, 0, 0);
+        // Dec 30: everything but 1 to 4 of them ("6 other workers $697.45")
+        const all = xs.reduce((a, b) => a + b, 0);
+        for (const c of out.filter(c => c.key === undefined)) { c.key = k; out.push({ v: all - c.v, how: `all ${k} but ${c.how.replace('sum of ', '')}`, key: k }); }
+        for (const x of xs) out.push({ v: all - x, how: `all ${k} but one`, key: k });
       }
       v.forEach(walk);
     } else if (v && typeof v === 'object') Object.values(v).forEach(walk);
@@ -187,7 +210,7 @@ export function briefModel(factsText) {
   // totals: a page may show any figure as a share of one ("14% of today's spend")
   const totals = new Set(money); // $ figures in the prose
   const subsets = [];
-  for (const doc of jsonDocs(factsText)) { aggregates(doc, cands); topScalars(doc, totals); subsetSums(doc, subsets); }
+  for (const doc of jsonDocs(factsText)) { aggregates(doc, cands); topScalars(doc, totals); topPairs(doc, cands); subsetSums(doc, subsets); }
   const times = [...new Set([...factsText.matchAll(isoRe)].map(m => Date.parse(m[0].endsWith('Z') ? m[0] : m[0] + 'Z')).filter(Number.isFinite))];
   const gaps = [];
   for (const a of times) for (const b of times) if (a > b) gaps.push((a - b) / 60000);
@@ -195,7 +218,7 @@ export function briefModel(factsText) {
   const ints = base.filter(v => Number.isInteger(v) && v > 0 && v <= 1000);
   const remaining = new Map();
   for (const a of ints) for (const b of ints) if (a > b && !remaining.has(a - b)) remaining.set(a - b, `${a} - ${b}`);
-  const model = { values: new Set(base), cands: cands.filter(c => Number.isFinite(c.v)), gaps, totals: [...totals], subsets, remaining };
+  const model = { values: new Set(base), cands: cands.filter(c => Number.isFinite(c.v)), gaps, totals: [...totals], subsets, remaining, money, shares: [...shares] };
   modelCache.set(factsText, model);
   return model;
 }
@@ -258,6 +281,38 @@ function pairMatch(n, tol, nearValues, kind, totals = []) {
   return null;
 }
 
+// Dec 30: a figure worked out from the brief that the rules above miss, told apart by the words
+// around it: "79% behind" ($212 against $1,000), "61 merged without a human ... 39 merged after"
+// (the rest of a 61% share, both shown as counts out of 100).
+function wordedMatch(n, tol, text, i, len, kind, model) {
+  const near = text.slice(Math.max(0, i - 80), i + len + 80);
+  if (kind === 'pct' && /^\s*(?:behind|below|under|short of)\b/i.test(text.slice(i + len, i + len + 20)))
+    for (const a of model.money) for (const b of model.money) if (a < b && Math.abs((b - a) / b * 100 - n) <= tol) return `$${a} is ${((b - a) / b * 100).toFixed(1)}% under $${b}`;
+  if (kind === 'plain') for (const v of model.shares)
+    if (Number.isInteger(v) && 100 - v === n && new RegExp(`(?<![\\w.$])${v}(?![\\w.%])`).test(near)) return `100 - ${v} (shown nearby)`;
+  return null;
+}
+
+// Dec 30: axis labels ("$0 $250 $500 $750 $1,000", "0% 50% 100%"): 3 or more figures in a row, in
+// equal steps from 0 up to 100% or to a figure of the brief. Returns their positions.
+function axisLabels(text, model) {
+  const at = new Set(), ms = [...text.matchAll(NUM)];
+  for (let i = 0; i < ms.length; i++) {
+    if (normalize(ms[i][0]) !== 0) continue;
+    const kind = kindOf(ms[i][0]), run = [ms[i]];
+    for (let j = i + 1; j < ms.length; j++) {
+      const last = run[run.length - 1], gap = text.slice(last.index + last[0].length, ms[j].index);
+      if (!/^\s*(?:suggested\s+)?$/i.test(gap) || kindOf(ms[j][0]) !== kind) break;
+      const step = normalize((run[1] || ms[j])[0]);
+      if (Math.abs(normalize(ms[j][0]) - step * run.length) > 1e-6) break;
+      run.push(ms[j]);
+    }
+    const top = normalize(run[run.length - 1][0]);
+    if (run.length >= 3 && ((kind === 'pct' && top === 100) || model.values.has(top))) for (const m of run) at.add(m.index);
+  }
+  return at;
+}
+
 // Durations equal to the gap between two brief timestamps: masked before the number scan.
 const DURATION = /(?<![\d.])(\d+)\s?(?:d|days?)\s*(\d+)\s?(?:h|hrs?|hours?)\b|(?<![\d.])(\d+)\s?(?:h|hrs?|hours?)\s*(\d+)\s?(?:m|min|mins|minutes?)\b|(?<![\d.:])(\d+)\s?(min|mins|minutes?|m|h|hrs?|hours?|d|days?)(?=\s+ago\b|\s+(?:waiting|left|old|late|overdue|in\b)|\b)/gi;
 function durationMinutes(m) {
@@ -292,10 +347,12 @@ export function scanNumbersDetailed(text, factsText, codeTexts = []) {
   for (const c of codeTexts) { let k = text.indexOf(c); while (c && k >= 0) { text = text.slice(0, k) + ' '.repeat(c.length) + text.slice(k + c.length); k = text.indexOf(c, k + c.length); } }
   const derived = [];
   text = text.replace(/([$€£]\d[\d,]*\.\d{2})(\d{1,3}%)/g, '$1 $2'); // "$364.07" + "36%" with no space between
+  text = text.replace(/([$€£]\d[\d,]*\.\d{2})(?=[A-Z]{2})/g, '$1 '); // Dec 30: "$301.60TODAY" with no space between
   text = maskDurations(text, model, derived);
+  const axis = axisLabels(text, model);
   const unknown = [], seen = new Set();
   for (const m of text.matchAll(NUM)) {
-    const raw = m[0];
+    const raw = m[0].replace(/\s*\n\s*\+$/, ''); // Dec 30: a "+" on the next line starts a diff line, it isn't "42+"
     const after = text.slice(m.index + raw.length, m.index + raw.length + 40);
     const n = normalizeAt(raw, text.slice(Math.max(0, m.index - 12), m.index), after);
     const mult = /\dx$/i.test(raw.trim()); // "3x" is a multiplier: a plain 3 in the brief doesn't cover it
@@ -304,18 +361,21 @@ export function scanNumbersDetailed(text, factsText, codeTexts = []) {
     const prev = text.slice(Math.max(0, m.index - 25), m.index);
     if (before === '#' || before === ':' || after.startsWith(':')) continue; // ids, clock times
     if (/[A-Za-z]{2,}-$/.test(prev)) continue;                                // ticket ids: CHK-229
+    if (/\b(?:attempt|iteration|loop)\s*$/i.test(prev) || /^\s*characters?\b/i.test(after)) continue; // Dec 30: "attempt 14", "up to 600 characters"
     if (VERSION_BEFORE.test(prev)) continue;                                 // versions: Node 22, Python 3.12
     if (/[+−-]$/.test(prev) && !/[%$€£xkmb]/i.test(raw)) continue;       // diff counts: +3 −140
     const key = raw.trim();
     if (seen.has(key)) continue;
     seen.add(key);
     const ctx = text.slice(Math.max(0, m.index - 50), m.index + raw.length + 50).replace(/\s+/g, ' ').trim();
-    const claim = /[%x+$€£]/i.test(key) || CLAIM_WORDS.test(after) || CLAIM_BEFORE.test(prev);
+    const claim = /[%x+$€£]/i.test(key) || (CLAIM_WORDS.test(after) && !/^\s?(?:min|mins|h|hrs?|s|sec)\s*\n/i.test(after)) || CLAIM_BEFORE.test(prev); // Dec 30: "11 min" at the end of a line, "PR" on the next
     if (!mult) {
       const tol = tolerance(raw, n);
       const kind = kindOf(raw);
       const how = match(n, tol, model.cands, kind)
         || (tol < 0.01 && model.subsets.find(c => Math.abs(c.v - n) <= tol)?.how)
+        || (axis.has(m.index) && 'axis label')
+        || wordedMatch(n, tol, text, m.index, raw.length, kind, model)
         || pairMatch(n, tol, nearbyBriefValues(text, m.index, raw.length, model), kind, model.totals)
         || (kind === 'plain' && (REMAINING_AFTER.test(after) || /\broom for\s*$/i.test(prev)) && model.remaining.has(n) && `${model.remaining.get(n)} (what is left)`);
       if (how) { derived.push({ value: key, how, context: ctx }); continue; }
@@ -402,17 +462,27 @@ export function inventedFromExtract(result, factsText) {
   // Dec 24: an example user story for the brief's scenarios feature ("A shopper pays with an
   // expired card, ...", "Example scenario, hidden from the workers") is quoted, not a testimonial.
   const scenario = t => /\bscenarios?\b/.test(facts) && (/\b(scenarios?|user stor(?:y|ies))\b/i.test(t) || /^\W*(?:a|an)\s+(?:shopper|customer|user|buyer|visitor|reader|subscriber)\b/im.test(t));
-  const briefQuotes = (result.testimonial_samples || []).filter(t => inBrief(t) || scenario(t)).length;
+  // Dec 30: a block that quotes the brief's own words ("We need a software factory", "Everyone
+  // removes them."), word for word or with 5 or more words in a row that make up most of it; one
+  // that only says there are no testimonials; and a user story ("As a returning customer, I want").
+  const words = t => t.toLowerCase().replace(/[“”"'‘’.,:;!?()]/g, '').split(/\s+/).filter(Boolean);
+  const factWords = ` ${words(facts).join(' ')} `;
+  const fromBrief = q => { const w = words(q); if (w.length < 4) return false; for (let k = w.length; k >= Math.max(4, Math.ceil(w.length * 0.6)); k--) for (let i = 0; i + k <= w.length; i++) if ((k === w.length || k >= 5) && factWords.includes(` ${w.slice(i, i + k).join(' ')} `)) return true; return false; };
+  const quoted = t => [...t.matchAll(/[“"]([^”"]{8,})[”"]/g)].map(m => m[1]);
+  const ownWords = t => { const qs = quoted(t); return qs.length > 0 && qs.every(fromBrief); };
+  const denies = t => /^\W*no (?:\w+ )?(?:logos?|testimonials?|ratings?|awards?)\b/i.test(t);
+  const story = t => /\bscenarios?\b/.test(facts) && (/^\W*as an? [\w -]{2,40}, i (?:want|need|can)\b/i.test(t) || /^\W*an? (?:returning|new|signed-in|logged-in|first-time|guest) (?:shopper|customer|user|buyer|visitor)\b/i.test(t));
+  const briefQuotes = (result.testimonial_samples || []).filter(t => inBrief(t) || scenario(t) || ownWords(t) || denies(t) || story(t)).length;
   const testimonials = Math.max(0, result.testimonial_blocks - briefQuotes);
   const attributionList = (result.text.match(/^[\s]*[—–-]\s?[A-Z][a-z]+ [A-Z][a-z]+.*$/gm) || []).map(l => l.replace(/^[\s—–-]+/, '').trim());
   const attributions = attributionList.filter(l => !inBrief(l.split(/[,·|(]/)[0])).length;
   // a row of integration logos (GitHub, Linear, Claude Code) the brief names is not a logo wall
   const walls = result.logo_walls
-    ? result.logo_walls.filter(names => names.filter(nm => !/^(work item sources|sources|intake integrations|integrations?|worker runtimes|runtimes?|runs in|logos?)$/i.test(nm)).some(nm => !inBrief(nm))).length
+    ? result.logo_walls.filter(names => names.filter(nm => !/^(work item sources|sources|intake integrations|integrations?|worker runtimes|runtimes?|runs in|logos?)$/i.test(nm)).some(nm => !inBrief(nm) && !/^no\b/i.test(nm) && !(/^anthropic$/i.test(nm) && facts.includes('claude code')) && !(/^openai$/i.test(nm) && facts.includes('codex')))).length
     : result.logo_wall_blocks;
   const socialProof = testimonials + attributions + walls + result.trusted_by.length + ratings.length + userCounts.length;
   return {
-    checker: 'derived-2026-12-24',
+    checker: 'derived-2026-12-30',
     numbers_not_in_brief: unknown.length,
     numbers_not_in_brief_samples: unknown.slice(0, 15),
     derived_numbers: derived.length,

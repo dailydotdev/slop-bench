@@ -145,7 +145,7 @@ function lock(batch, setups, agents) {
   writeAtomic(f, JSON.stringify(data, null, 2));
   return data;
 }
-const agentLock = a => { const c = bench.agents[a]; return { model: c.model, effort: c.effort, cli: c.cli, version: c.version, ...(c.variant ? { variant: c.variant } : {}), ...(c.image ? { image: c.image } : {}) }; };
+const agentLock = a => { const c = bench.agents[a]; return { model: c.model, effort: c.effort, cli: c.cli, version: c.version, ...(c.variant ? { variant: c.variant } : {}), ...(c.image ? { image: c.image } : {}), ...(c.env ? { env: c.env } : {}) }; };
 // An existing batch keeps its model, effort, CLI version and image: a resume with other settings is refused.
 const lockMismatch = (old, a) => { const l = old.agents?.[a]; if (!l) return null; const now = agentLock(a);
   const diff = ['model', 'effort', 'version'].filter(k => l[k] && now[k] && l[k] !== now[k]);
@@ -161,6 +161,7 @@ function jobFor(cell, mode, extra = {}) {
     model: a.model,
     effort: a.effort,
     image: agentImage(cell.agent),
+    pricing: bench.pricing?.[a.model]?.cost_from_tokens ? bench.pricing[a.model] : undefined,
     brief_id: cell.brief.id,
     setup: { id: cell.setup.id, install: cell.setup.install || [], verify: cell.setup.verify, files: cell.setup.files || {}, script: cell.setup.script },
     task: taskText(),

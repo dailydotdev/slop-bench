@@ -15,7 +15,7 @@ import { spawn } from 'node:child_process';
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, statSync, createWriteStream, renameSync, chmodSync } from 'node:fs';
 import { join, dirname, relative } from 'node:path';
 import { createHash } from 'node:crypto';
-import { perTurn, totalsOf, tokensFromModelUsage } from './usage.mjs';
+import { perTurn, totalsOf, costFromTokens, tokensFromModelUsage, sumResults } from './usage.mjs';
 
 const [jobPath, workDir, outDir] = process.argv.slice(2);
 if (!jobPath || !workDir || !outDir) {
@@ -175,12 +175,13 @@ function spawnTurn(cmd, args, n, onLine) {
 }
 
 // Claude Code: `claude -p` with stream-json; the final `result` event carries everything.
+// 402 is a prepaid balance (OpenRouter) running out: treated like a usage limit, so the page is redone.
 function claudeResult(last) {
   if (!last) return { is_error: true, limit: false, api_error: null, result: null, cost_usd: 0, usage: {} };
   const u = last.usage || {};
   return {
     is_error: !!last.is_error,
-    limit: !!last.is_error && (last.api_error_status === 429 || isLimitText(last.result || last.error)),
+    limit: !!last.is_error && (last.api_error_status === 429 || last.api_error_status === 402 || isLimitText(last.result || last.error)),
     api_error: !last.is_error ? null
       : (last.api_error_status >= 500 || (!last.api_error_status && TRANSIENT_TEXT.test(String(last.result || '')) && !isLimitText(last.result))) ? 'transient'
       : (last.api_error_status === 401 || last.api_error_status === 403 || (!last.api_error_status && AUTH_TEXT.test(String(last.result || '')))) ? 'auth'
@@ -188,7 +189,7 @@ function claudeResult(last) {
     subtype: last.subtype || null,
     session_id: last.session_id || null,
     result: typeof last.result === 'string' ? last.result : null,
-    cost_usd: last.total_cost_usd || 0,
+    cost_usd: job.pricing && last.modelUsage ? costFromTokens(last.modelUsage, job.pricing) : last.total_cost_usd || 0,
     usage: last.modelUsage ? tokensFromModelUsage(last.modelUsage)
       : { input_tokens: u.input_tokens || 0, output_tokens: u.output_tokens || 0, cache_read_tokens: u.cache_read_input_tokens || 0, cache_write_tokens: u.cache_creation_input_tokens || 0 },
     num_turns: last.num_turns || 0,
@@ -209,9 +210,11 @@ async function claudeTurn(message, sessionId, n) {
   if (cap > 0) args.push('--max-budget-usd', Math.max(0.5, cap - record.totals.cost_usd).toFixed(2));
   if (sessionId) args.push('--resume', sessionId);
   let last = null;
+  const results = []; // more than one when Claude Code wakes up after its first result
   const seen = new Map(); // message id -> usage, for a turn cut off before its result event
-  const r = await spawnTurn('claude', args, n, ev => { if (ev.type === 'result') last = ev; else if (ev.type === 'assistant' && ev.message?.usage) seen.set(ev.message.id || seen.size, ev.message.usage); });
+  const r = await spawnTurn('claude', args, n, ev => { if (ev.type === 'result') results.push(last = ev); else if (ev.type === 'assistant' && ev.message?.usage) seen.set(ev.message.id || seen.size, ev.message.usage); });
   const res = claudeResult(last);
+  if (job.pricing && last) Object.assign(res, sumResults(results));
   if (!last && seen.size) { // cut off: no cost from Claude Code; keep the tokens the stream showed
     const sum = k => [...seen.values()].reduce((a, u) => a + (u[k] || 0), 0);
     res.usage = { input_tokens: sum('input_tokens'), output_tokens: sum('output_tokens'), cache_read_tokens: sum('cache_read_input_tokens'), cache_write_tokens: sum('cache_creation_input_tokens') };

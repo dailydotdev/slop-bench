@@ -27,6 +27,38 @@ agents:
         effort: medium
         version: 2.1.354
         image: thousand-page-runner:3
+      # Dec 28: open models through OpenRouter, still inside Claude Code (image :3). `auth_as`: the
+      # key is passed as ANTHROPIC_AUTH_TOKEN; Claude credentials are not passed to these pages.
+      # `provider.only` pins one host: OpenRouter's default is the cheapest one, often a smaller
+      # quantization. GLM and Kimi run on the model maker's own servers. DeepSeek's own servers need
+      # the account to allow training on prompts, so it runs on CoreWeave (fp8). Claude Code doesn't
+      # know these models: it would cap output at 32k tokens and guess the cost, so both are set here
+      # (cost: `pricing` below).
+      deepseek: &openrouter
+        model: deepseek/deepseek-v4.1-flash-1214
+        effort: medium
+        version: 2.1.354
+        image: thousand-page-runner:3
+        auth_env: [OPENROUTER_API_KEY]
+        auth_as: ANTHROPIC_AUTH_TOKEN
+        # shown in the reports next to the effort
+        effort_note: "Claude Code asked for medium effort, as for every other model. GLM 5.4 and DeepSeek V4.1 Flash list no medium level on OpenRouter, so we can't say which level these pages ran at."
+        env: &openrouter-env
+          ANTHROPIC_BASE_URL: https://openrouter.ai/api
+          CLAUDE_CODE_MAX_OUTPUT_TOKENS: "128000"
+          CLAUDE_CODE_EXTRA_BODY: '{"provider":{"only":["coreweave/fp8"],"allow_fallbacks":false}}'
+      glm:
+        <<: *openrouter
+        model: z-ai/glm-5.4
+        env:
+          <<: *openrouter-env
+          CLAUDE_CODE_EXTRA_BODY: '{"provider":{"only":["z-ai/fp8"],"allow_fallbacks":false}}'
+      kimi:
+        <<: *openrouter
+        model: moonshotai/kimi-k3.1-pro
+        env:
+          <<: *openrouter-env
+          CLAUDE_CODE_EXTRA_BODY: '{"provider":{"only":["moonshotai/mxfp4"],"allow_fallbacks":false}}'
   codex:
     cli: codex
     model: gpt-6.2-sol
@@ -62,8 +94,9 @@ timeouts:
 
 # Costs are what Claude Code reports. On a subscription that is the API-equivalent
 # price, not money spent; the report labels it that way.
-# List prices ($ per million tokens), used only to estimate the cost of a Claude page that was
-# cut off (Claude Code writes no cost without its result event). Opus 5.5: input $4, output
+# List prices ($ per million tokens), used to estimate the cost of a Claude page that was cut off
+# (Claude Code writes no cost without its result event), and for every page of a model Claude
+# Code has no price for (`cost_from_tokens`). Opus 5.5: input $4, output
 # $20; cache read 0.1x input, cache write 1.25x input (5-minute cache). Checked on 261 prod-1
 # pages with a reported cost: these rates give $473.50 vs $473.25 reported.
 pricing:
@@ -73,6 +106,11 @@ pricing:
   claude-fable-5-2: { input: 8, output: 40, cache_read: 0.8, cache_write: 10 }
   # Opus 5.6: $4 / $20, cache read $0.20 (5% of input), 5m cache write $5 (docs, Dec 22).
   claude-opus-5-6: { input: 4, output: 20, cache_read: 0.2, cache_write: 5 }
+  # Open models: OpenRouter prices of the pinned hosts, Dec 28 (no cache write fee). GLM and Kimi: the
+  # makers' own. DeepSeek: CoreWeave fp8, the same as DeepSeek's own off-peak price.
+  deepseek/deepseek-v4.1-flash-1214: { input: 0.15, output: 0.6, cache_read: 0.003, cache_write: 0.15, cost_from_tokens: true }
+  z-ai/glm-5.4: { input: 1.4, output: 4.4, cache_read: 0.26, cache_write: 1.4, cost_from_tokens: true }
+  moonshotai/kimi-k3.1-pro: { input: 2, output: 10, cache_read: 0.2, cache_write: 2, cost_from_tokens: true }
 
 caps:
   per_page_usd: 0               # 0 = no cap; otherwise passed to claude --max-budget-usd

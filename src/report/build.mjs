@@ -55,6 +55,17 @@ function estimateCutOffCosts(rows, bench, model) {
   }
 }
 
+// Models Claude Code has no price for (bench.yaml `cost_from_tokens`), and what to know about their effort.
+export function openNotes(bench, lock) {
+  const out = [];
+  for (const [a, l] of Object.entries(lock?.agents || {})) {
+    if (bench?.pricing?.[l.model]?.cost_from_tokens) out.push(`Cost is what OpenRouter charged for ${l.model}: tokens at its prices (bench.yaml pricing).`);
+    const note = l.variant && bench?.agents?.[a]?.variants?.[l.variant]?.effort_note;
+    if (note) out.push(note);
+  }
+  return out;
+}
+
 export function buildReport(batch, { bench, setups, briefs }) {
   if (!batch) throw new Error('--batch NAME is required');
   const base = p('results', batch);
@@ -211,14 +222,14 @@ export function buildReport(batch, { bench, setups, briefs }) {
   writeFileSync(join(out, 'setups.csv'), csv(summary));
   if (tells.length && patterns.length) writeFileSync(join(out, 'tells.csv'), csv(tells));
   if (sm.pairs.length) writeFileSync(join(out, 'sameness.csv'), csv(sm.pairs));
-  writeFileSync(join(out, 'index.html'), html(batch, summary, rows, patterns, tells, readJSON(join(base, 'lock.json')), evidence, sm, upstream));
+  writeFileSync(join(out, 'index.html'), html(batch, summary, rows, patterns, tells, readJSON(join(base, 'lock.json')), evidence, sm, upstream, openNotes(bench, readJSON(join(base, 'lock.json')))));
   console.log(`report: results/${batch}/report/index.html (${rows.length} pages, ${summary.length} setups${pending.length ? `, ${pending.length} unfinished pages left out` : ''})`);
   for (const s of summary) console.log(`  ${s.rank}. ${s.name}${s.tie_with_above ? ' (tie)' : ''}: slopcop ${s.slopcop_median} [${s.slopcop_ci_low}-${s.slopcop_ci_high}], invented ${s.invented_pct}%, works ${s.works_pct}%, ${s.cost_median == null ? `${Math.round((s.tokens_median || 0) / 1000)}k tokens` : `cost $${s.cost_median}`}`);
 }
 
 const e = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-function html(batch, summary, rows, patterns, tells, lock, evidence = {}, sm = { perBrief: {} }, upstream = []) {
+function html(batch, summary, rows, patterns, tells, lock, evidence = {}, sm = { perBrief: {} }, upstream = [], notes = []) {
   const ev = v => { const t = JSON.stringify(v ?? null); return t.length > 240 ? t.slice(0, 240) + '…' : t; };
   const tileTitle = r => Object.entries(evidence[r.run_id] || {}).map(([k, v]) => `${k}: ${ev(v)}`).join('\n') || 'No Slop Cop pattern fired';
   const cellTitle = (entrant, pat) => rows.filter(r => r.entrant === entrant && r.built && (evidence[r.run_id] || {})[pat] !== undefined)
@@ -252,7 +263,7 @@ ${tells.map(t => `<tr><td>${e(t.setup)}</td>${patterns.map(x => `<td title="${e(
 ${summary.map(s => `<tr><td>${e(s.name)}</td><td>${s.house_style ?? '–'}</td><td>${s.across_briefs ?? '–'}</td><td>${s.vs_no_skill ?? '–'}</td>${summary.some(x => x.vs_other_agent != null) ? `<td>${s.vs_other_agent ?? '–'}</td>` : ''}<td style="text-align:left">${e(s.style_why)}</td></tr>`).join('\n')}</table>
 <p class="muted">Convergence (mean sameness across different setups, same brief): ${Object.entries(sm.perBrief).map(([b, v]) => `${e(b)} ${v.convergence ?? '–'}`).join(' · ') || '–'}. Every pair and its parts: sameness.csv.</p>
 <h2>Method notes</h2>
-<p class="muted">${rows.some(r => r.cost_estimated) ? `${rows.filter(r => r.cost_estimated).length} Claude page(s) were cut off by the time limit; Claude Code reports no cost for them, so their cost is estimated at list prices (bench.yaml pricing) and marked cost_estimated in pages.csv. The stream shows input and cache tokens but only about 1.4% of output tokens, so their output is estimated from the setup's output / cache-read ratio. ` : ''}Setups run as shipped: each page installs the setup from its source at that moment, so a skill updated upstream during the batch reaches the pages built after the update. Each page's version is in pages.csv (skill_version = SKILL.md hash @ commit).${(lock?.queue_order_changes || []).map(c => ` Page order changed from ${e(c.from)} to ${e(c.to)} at ${e(c.at)}.`).join('')}${(lock?.timeouts_changes || []).filter(c => c.from).map(c => ` Time limits changed at ${e(c.at)}.`).join('')}</p>
+<p class="muted">${notes.map(n => `${e(n)} `).join('')}${rows.some(r => r.cost_estimated) ? `${rows.filter(r => r.cost_estimated).length} Claude page(s) were cut off by the time limit; Claude Code reports no cost for them, so their cost is estimated at list prices (bench.yaml pricing) and marked cost_estimated in pages.csv. The stream shows input and cache tokens but only about 1.4% of output tokens, so their output is estimated from the setup's output / cache-read ratio. ` : ''}Setups run as shipped: each page installs the setup from its source at that moment, so a skill updated upstream during the batch reaches the pages built after the update. Each page's version is in pages.csv (skill_version = SKILL.md hash @ commit).${(lock?.queue_order_changes || []).map(c => ` Page order changed from ${e(c.from)} to ${e(c.to)} at ${e(c.at)}.`).join('')}${(lock?.timeouts_changes || []).filter(c => c.from).map(c => ` Time limits changed at ${e(c.at)}.`).join('')}</p>
 ${upstream.length ? `<p>Setups whose upstream changed during the batch:</p><ul>${upstream.map(u => `<li>${e(u.name)} (${e(u.source)}): ${u.versions.map(v => `skill folder ${e(v.skill_folder)} (SKILL.md ${e(v.skill_md)})${v.commits.length ? ` (commit ${e(v.commits.join(', '))})` : ' (commit unknown)'}: ${v.pages} page${v.pages > 1 ? 's' : ''}`).join('; ')}</li>`).join('')}</ul>` : '<p>No setup changed upstream during the batch.</p>'}
 <h2>The wall</h2>
 <select id="fs"><option value="">All setups</option>${summary.map(s => `<option value="${e(s.entrant)}">${e(s.name)}</option>`).join('')}</select>
