@@ -9,9 +9,10 @@
 // comes from the batch and agent (prod-1: opus / sol, models-1: fable / astra, opus56-1: opus56,
 // open-glm-1: glm, open-deepseek-2: deepseek).
 //
-//   CLOUDINARY_URL=cloudinary://KEY:SECRET@NAME node scripts/publish-site-shots.mjs [--dry-run] [--only=<page>]
+//   CLOUDINARY_URL=cloudinary://KEY:SECRET@NAME node scripts/publish-site-shots.mjs [--dry-run] [--only=<page>] [--replace]
 //
 // Resumable: uploaded pages are recorded in results/site-shots-state.json and skipped.
+// Files that are already online stay as they are unless --replace is given.
 // Writes reports/site-shots.json: { base, pages: { <page>: { fullH } } }, which the
 // site reads to size the full-page view.
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
@@ -25,6 +26,7 @@ const FULL_MAX_H = 9000;
 const CONCURRENCY = 6;
 const args = process.argv.slice(2);
 const dry = args.includes('--dry-run');
+const replace = args.includes('--replace');
 const only = args.find((a) => a.startsWith('--only='))?.slice(7);
 
 const m = (process.env.CLOUDINARY_URL || '').match(/^cloudinary:\/\/([^:]+):([^@]+)@(.+)$/);
@@ -67,7 +69,7 @@ const saveState = () => writeFileSync(stateFile, JSON.stringify(state, null, 1))
 
 async function upload(publicId, buf) {
   const timestamp = Math.floor(Date.now() / 1000);
-  const params = { invalidate: 'true', overwrite: 'true', public_id: publicId, timestamp: String(timestamp) };
+  const params = { invalidate: 'true', overwrite: String(replace), public_id: publicId, timestamp: String(timestamp) };
   const toSign = Object.keys(params).sort().map((k) => `${k}=${params[k]}`).join('&');
   const signature = createHash('sha1').update(toSign + apiSecret).digest('hex');
   const form = new FormData();
